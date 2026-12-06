@@ -155,8 +155,9 @@ def to_html(summary, t, details=False):
                        f'font-weight:{tk.WEIGHT_STRONG};">{tag(first) if head else ""}{text}{link(first)}</p>')
         items = [l for l in lines if l is not head]
         if items:
-            out += [f'<p style="margin-top:0; margin-bottom:{tk.TIGHT + 2}px; margin-left:{tk.PAD + tk.GROUP}px; '
-                    f'text-indent:-{tk.GROUP}px;">{escape(bullet(l)).replace(" ", "&nbsp;")}{tag(l)}'
-                    + (f"<i>{escape(l.text)}</i>" if l.kind == "ocr" else escape(l.text)) + f"{link(l)}</p>"
+            # A row per line: the bullet in its own column, so a wrapped line lines up with its first word.
+            out += [f'<table cellspacing="0" cellpadding="0" style="margin-top:0; margin-bottom:{tk.TIGHT + 2}px; '
+                    f'margin-left:{tk.PAD}px;"><tr><td width="{tk.GROUP}">{escape(bullet(l).strip())}</td><td>{tag(l)}'
+                    + (f"<i>{escape(l.text)}</i>" if l.kind == "ocr" else escape(l.text)) + f"{link(l)}</td></tr></table>"
                     for l in items]
     return "".join(out) + "</body>"

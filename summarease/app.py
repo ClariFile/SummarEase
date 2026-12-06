@@ -13,9 +13,10 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QRegularExpression, QStandardPaths, Qt, QTimer
+from PySide6.QtCore import QPointF, QRegularExpression, QStandardPaths, Qt, QTimer
 from PySide6.QtGui import (
-    QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence, QPalette, QShortcut, QTextDocument,
+    QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence, QPainter, QPalette, QPen, QShortcut,
+    QTextDocument,
 )
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
@@ -38,7 +39,7 @@ SUMMARIZE_LIMIT = 120   # seconds
 EXPORT_LIMIT = 300      # seconds to build and check an export
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 0.1, 0.8, 2.0     # text zoom of both reading panes
 FORMATS = "PDF, PPTX, DOCX, ODT, JPG, PNG and HEIC"
-EMPTY_SOURCE = f"Open a document ({FORMATS}) or paste text. Nothing you paste is stored."
+EMPTY_SOURCE = f"Open a document or a photo of a page ({FORMATS}), or paste text. Nothing you paste is stored."
 EMPTY_SUMMARY = "Open a document or paste text, then press Summarize."
 READY_SUMMARY = "Choose a detail level and press Summarize."
 log = logging.getLogger("summarease")
@@ -86,6 +87,7 @@ QPushButton:focus, QComboBox:focus, QLineEdit:focus {{ border: {tk.HAIR + 1}px s
 QComboBox {{ border: {tk.HAIR}px solid {t['control']}; border-radius: {tk.RADIUS_CONTROL}px; background: {t['base']};
              padding: {tk.RELATED - tk.HAIR}px {tk.RELATED + tk.TIGHT}px; min-height: {tk.CONTROL_TEXT}px; }}
 QComboBox:hover {{ background: {t['hover']}; }}
+QComboBox::drop-down {{ border: none; width: {tk.PAD}px; }}
 QComboBox QAbstractItemView {{ background: {t['raised']}; border: {tk.HAIR}px solid {t['divider']};
                                selection-background-color: {t['selection']}; selection-color: {t['text']}; }}
 QTextBrowser {{ background: {t['base']}; border: none; selection-background-color: {t['selection']};
@@ -117,6 +119,20 @@ def qt_palette(t):
     for role in (QPalette.Text, QPalette.WindowText, QPalette.ButtonText):
         p.setColor(QPalette.Disabled, role, QColor(t["disabled"]))
     return p
+
+
+class LevelBox(QComboBox):
+    """The style sheet's drop-down has no frame of its own (Qt's broke the rounded corner) and so no arrow: the arrow
+    is drawn here, a chevron in the theme's secondary colour, centred in the drop-down's width."""
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(self.palette().color(QPalette.PlaceholderText), 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        x, y = self.width() - tk.PAD / 2 - tk.HAIR, self.height() / 2
+        p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
+        p.end()
 
 
 def system_theme():
@@ -292,7 +308,7 @@ class MainWindow(QMainWindow):
                                 right=[self.source_copy, self.source_export], rows=[find_row])
 
         # Summary pane
-        self.level = QComboBox()
+        self.level = LevelBox()
         self.level.setAccessibleName("Detail level")
         for key in LEVELS:
             self.level.addItem(LEVEL_NAMES[key], key)

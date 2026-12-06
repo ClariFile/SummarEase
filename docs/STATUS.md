@@ -1,8 +1,8 @@
 # SummarEase status
 
-2026-12-06 · decision record 0.5
+2026-12-06 · decision record 0.6
 
-## Camera photos and scans (2026-12-06, at the owner's request; record change pending)
+## Camera photos and scans (2026-12-06, at the owner's request; record 0.6)
 
 - **Built:** JPG, PNG and HEIC/HEIF open like documents (`summarease/photo.py`). The photo is read once, read-only,
   and checked unchanged; in memory it is turned upright (EXIF), made grey, shadows and uneven light taken away,
@@ -16,8 +16,7 @@
   ClassiFile's LAUNCH.md plans) are measured with `tools.evaluate`, which now accepts photos.
 - **Limits:** no perspective correction (a page shot at a steep angle reads worse) and no orientation detection for
   a photo that lost its EXIF; one photo is one page.
-- **Conflict for the owner:** record C3 lists PDF, PPTX, DOCX, ODT and pasted text; photos need a record change.
-  ClassiFile's LAUNCH.md plans photos in the shared reader for v1.1 with HEIC "said to be unreadable"; here HEIC is
+- **Record:** C3 accepts photos since 0.6 (owner, 2026-12-06). ClassiFile's LAUNCH.md plans photos in the shared reader for v1.1 with HEIC "said to be unreadable"; here HEIC is
   read. When the reader gains photos at a tag, `photo.py` should give way to it.
 
 ## The second ClassiFile handoff (2026-10-26; [FROM_CLASSIFILE_PHASE2.md](FROM_CLASSIFILE_PHASE2.md))

@@ -1,6 +1,6 @@
 # Decision Record — SummarEase
 
-Version 0.5 · 2026-10-15
+Version 0.6 · 2026-12-06
 
 **Status:** authoritative. Only the owner can change it. Every change goes in the changelog at the end.
 Confirmed entries come from ClassiFile's decision record (A11) and the owner's decisions. Proposals are kept apart
@@ -17,7 +17,12 @@ evidence (`EVALUATION.md`) and the owner's approval.
 **C2 Offline.** Documents are processed on the computer. No paid API. Installation and model downloads may use
 the internet; normal use does not.
 
-**C3 User-facing.** It accepts documents (PDF, PPTX, DOCX, ODT) and pasted text.
+**C3 User-facing.** It accepts documents (PDF, PPTX, DOCX, ODT), pasted text, and (since 0.6) camera photos and
+scans (JPG, PNG, HEIC/HEIF).
+- A photo is read by OCR, offline, as one page: its text is OCR text everywhere (C12) and what couldn't be read is
+  said (C8). The photo is only read; any straightening or cleaning happens in memory.
+- Nothing is claimed about how well real phone photos read until the owner's own photos are measured
+  (`EVALUATION.md`).
 
 **C4 At least three summary levels.** Four, since 0.2 (C12).
 
@@ -113,3 +118,6 @@ the document. Any later rewriting (P3) is a separate decision.
   by the owner.
 - **0.5 (2026-10-15):** C12: Comprehensive's budget is at least Detailed's, so the levels stay nested on short
   documents. Authorized by the owner.
+- **0.6 (2026-12-06):** C3: camera photos and scans (JPG, PNG, HEIC/HEIF) are accepted, read by OCR offline as one
+  page each, their text marked as OCR and gaps said. New dependencies Pillow and pillow-heif approved. Written by
+  the agent at the owner's explicit request; authorized by the owner.

@@ -91,6 +91,7 @@ class Summary:
     whole: bool = False          # a short document: every line this level could use is shown (C12)
     tables: int = 0              # table blocks: in the Source, not summarized
     omitted: list = field(default_factory=list)  # [(section, first unit)] with material that did not fit the budget
+    brief_text: str = ""         # an AI brief of the lines, in the model's own words (brief.py); "" when off/absent
 
     @property
     def lines(self):

@@ -8,6 +8,9 @@ from .readable import DETAILS, LIST_MARK
 from .summarize import LEVEL_NAMES
 
 NOTE = "Every line is taken word for word from the document; the reference after it says where."
+BRIEF_NOTE = ("Written by AI from the document’s own lines, shown below with their references. It is in the "
+              "model’s words, not the document’s, and can occasionally rephrase something inexactly — "
+              "check it against the lines and the Source.")
 LINK_CHARS = 32     # a section name used as a reference is shortened beyond this
 EMPTY = {
     "no_text": "No text was read from this document, so there is nothing to summarize.",
@@ -125,6 +128,11 @@ def to_html(summary, t, details=False):
     tag = lambda l: (f'<span style="color:{t["secondary"]}; font-size:{tk.TEXT_CAPTION}px;">{escape(mark(summary, l))}'
                      f'</span> ' if mark(summary, l) else "")
     out = [f'<body style="font-family:\'{tk.FONT}\'; font-size:{tk.TEXT_READING}px; color:{t["text"]};">']
+    if summary.brief_text:
+        out += [f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px;">{escape(p)}</p>'
+                for p in summary.brief_text.split("\n") if p.strip()]
+        out.append(f'<p style="margin-top:0; margin-bottom:{tk.GROUP}px; color:{t["secondary"]}; '
+                   f'font-size:{tk.TEXT_SECONDARY}px;"><i>{escape(BRIEF_NOTE)}</i></p>')
     if summary.gaps:
         toggle = "Hide details" if details else "Show details"
         out.append(f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px; color:{t["amber"]}; '

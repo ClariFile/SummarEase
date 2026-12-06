@@ -1,6 +1,6 @@
 # Decision Record — SummarEase
 
-Version 0.9 · 2026-12-06
+Version 1.0 · 2026-12-06
 
 **Status:** authoritative. Only the owner can change it. Every change goes in the changelog at the end.
 Confirmed entries come from ClassiFile's decision record (A11) and the owner's decisions. Proposals are kept apart
@@ -86,7 +86,8 @@ summary.
   document has native text.
 
 **C13 Extractive first** (confirmed in 0.2, was P2): summaries are made of sentences, bullets and lines taken from
-the document. Any later rewriting (P3) is a separate decision.
+the document. Later rewriting into prose is the AI brief (C16, confirmed in 1.0): an added view built only from
+these lines; the extractive summary stays the base and is unchanged.
 
 **C14 What Export exports** (confirmed in 0.3, was P6):
 - The summary (the level on screen, each line with its page, slide or section) and the readable text (C5), each
@@ -110,9 +111,30 @@ by RapidOCR (PaddleOCR's detector and English recogniser, PP-OCRv5, on ONNX Runt
 - Chosen on evidence from a trial (2026-12-06): on the owner's own photo of a screen, and on made-up headlines,
   photos and screenshots (80/80 each, against Tesseract's 71, 78 and 80). That is not an accuracy claim (C3).
 
+**C16 AI brief** (confirmed in 1.0, was P3): the on-screen summary may be rewritten into flowing prose by a small
+local model (Phi-3.5-mini, int4, on ONNX Runtime through onnxruntime-genai), offline. A setting turns it on; it is
+on when a model is installed, and the summary is shown as its lines only when it is off or no model is installed.
+- It rewrites only the extractive summary's own lines and adds no content: its instructions forbid new facts,
+  numbers, names, dates or conclusions. The lines stay on screen with their references, so every claim can be
+  checked, and the brief is marked as AI-written (C8-style disclosure). The extractive summary is the base and is
+  unchanged (C13); the brief is an added view.
+- Allowed as an ML library under the project rules: onnxruntime-genai (MIT), with onnxruntime already present. The
+  model is public and MIT-licensed, compatible with AGPL-3.0.
+- The model is fetched once at setup (`python -m tools.fetch_llm_model`, about 2.6 GB) and given to the engine by
+  path; normal use never downloads (C2).
+- Its files are checked against a known SHA-256 at load (integrity, not secrecy, as C15): a tampered or swapped
+  model is refused and the summary is shown as its lines only.
+- No document text is logged: the brief and the lines are never written to logs, tracked files or messages (rule
+  8). A brief that fails never loses the summary; the lines are always shown.
+- Shown on screen only in v1. Copy and Export stay the extractive lines with their references (C14), because the
+  brief has no per-line reference; exporting the brief is a later decision.
+- It is in the model's words, not the document's, and can occasionally rephrase something inexactly. Nothing is
+  claimed about its faithfulness beyond the owner's trial (2026-12-06): on two invented documents the brief kept to
+  the source at every level but for one small embellishment, offline, at tens of seconds per summary on the owner's
+  CPU. That is not an accuracy claim (C3, C12), and the meaning rubric (P4) is still to confirm its quality.
+
 ## Proposals (not confirmed)
 
-- **P3 A local LLM only later:** optional, and only to rewrite an extractive draft, never to add content.
 - **P4 Evaluation** (carried over from ClassiFile's record, B6): page references do not prove that a summary keeps
   the meaning. Kept meaning and qualifications must be checked. The plan is in `EVALUATION.md`.
 - **P5 The reader:** see `READER.md` (option (a) was taken in M0; the copy is ClassiFile's tag `reader-v6`).
@@ -151,3 +173,10 @@ by RapidOCR (PaddleOCR's detector and English recogniser, PP-OCRv5, on ONNX Runt
   full meaning rubric (P4) is still to confirm it. Chosen by the owner after the agent showed ranking catches the
   finding and the recommendation where the baseline showed the opening. Written by the agent at the owner's
   explicit request; authorized by the owner.
+- **1.0 (2026-12-06):** C16 AI brief (was P3): the on-screen summary may be rewritten into prose by a small local
+  model (Phi-3.5-mini, int4, on ONNX Runtime), offline, fetched once at setup and checked against a known SHA-256
+  at load. It rewrites only the summary's own lines and adds no content; the lines stay on screen with their
+  references and the brief is marked AI-written; the extractive summary (C13) is unchanged; Copy and Export stay
+  the lines (C14). New dependency onnxruntime-genai approved after a trial. C13 updated to point to C16. Chosen by
+  the owner after the agent showed a grounded offline trial (fluent, mostly faithful, one small embellishment, tens
+  of seconds per summary). Written by the agent at the owner's explicit request; authorized by the owner.

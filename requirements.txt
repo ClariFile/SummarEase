@@ -4,3 +4,4 @@ Pillow==13.0.0
 pillow-heif==1.9.0
 rapidocr==3.10.0
 onnxruntime==1.32.0
+onnxruntime-genai==0.20.0

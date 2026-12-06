@@ -31,6 +31,7 @@ LIMIT = 120   # seconds; only stops a hung test
 def window():
     app = QApplication.instance() or QApplication([])
     w = MainWindow()
+    w.brief_on = False      # app tests use the fast extractive path; the AI brief has its own tests (test_brief.py)
     w.show()
     app.processEvents()
     yield w

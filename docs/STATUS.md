@@ -1,6 +1,28 @@
 # SummarEase status
 
-2026-12-06 · decision record 0.9
+2026-12-06 · decision record 1.0
+
+## AI brief: summaries rewritten into prose (2026-12-06, record 1.0, owner's choice)
+
+- **Why:** even with the better ranking method, extractive summaries are still verbatim lines lifted from the
+  document, not prose in the app's own words. The owner asked for a brief written "like an AI agent." That is
+  proposal P3, which the record kept behind extractive-first (C13); the owner confirmed it as C16.
+- **Change:** a small local model (Phi-3.5-mini, int4, on ONNX Runtime via `onnxruntime-genai`) rewrites the
+  extractive summary's lines into prose, **offline**. It is grounded on those lines and told to invent nothing; the
+  lines stay on screen with their page/section references, and the brief is marked AI-written so every claim can be
+  checked (`summarease/brief.py`, `present.py`). A Settings toggle turns it on; off, or with no model installed, the
+  summary is shown as lines only, exactly as before. The extractive summary is unchanged; Copy and Export still use
+  the linked lines (C14). New dependency: `onnxruntime-genai` (MIT).
+- **Safety mirrors the OCR work:** the model is fetched once at setup (`python -m tools.fetch_llm_model`, ~2.6 GB)
+  and loaded by path — normal use never downloads (C2). Its files are SHA-256-checked at load; a tampered or
+  swapped model is refused and the summary falls back to lines only. No document text (the brief or the lines) is
+  ever logged; a brief failure never loses the summary.
+- **The ceiling (told to the owner):** it is abstractive, so it can occasionally rephrase inexactly — in the trial,
+  one small embellishment ("unanimously") across two documents. It costs tens of seconds per summary on the owner's
+  CPU (the model loads per summary). Nothing is claimed about faithfulness beyond the trial; the meaning rubric
+  (P4) is still to confirm quality, and the grounded lines remain the thing to check against.
+- **Checked:** full suite (185 passing, 11 new in `test_brief.py` with the real model faked); a real end-to-end run
+  produced a grounded brief, kept the lines, and showed the disclosure.
 
 ## Prose summaries use sentence ranking (2026-12-06, record 0.9, owner's choice)
 

@@ -29,14 +29,14 @@ from PySide6.QtWidgets import (
     QPushButton, QSplitter, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from . import export, present
+from . import brief, export, present
 from . import tokens as tk
 from .readable import DETAILS, from_record, from_text, to_html
 from .photo import SUPPORTED
 from . import picture_ocr
 from .reader import ocr
 from .summarize import (
-    DEFAULT_LEVEL, LEVEL_HINTS, LEVEL_NAMES, LEVELS, source_from_record, source_from_text, summarize,
+    DEFAULT_LEVEL, LEVEL_HINTS, LEVEL_NAMES, LEVELS, source_from_record, source_from_text,
 )
 from .worker import Job, call, read, read_image
 
@@ -340,6 +340,11 @@ class SettingsDialog(QDialog):
         self.ocr.toggled.connect(lambda on: (win.set_ocr(on), self.refresh()))
         self.ocr_note = label("", "hint")
         self.ocr_note.setWordWrap(True)
+        self.brief = QCheckBox("Write summaries as an AI brief")
+        self.brief.setChecked(win.brief_on)
+        self.brief.toggled.connect(lambda on: (win.set_brief(on), self.refresh()))
+        self.brief_note = label("", "hint")
+        self.brief_note.setWordWrap(True)
         note = label(SETTINGS_NOTE, "hint")
         note.setWordWrap(True)
         close = QPushButton("Close")
@@ -367,6 +372,12 @@ class SettingsDialog(QDialog):
         ocr_box.addWidget(self.ocr)
         ocr_box.addWidget(self.ocr_note)
         grid.addLayout(ocr_box, 2, 1)
+        grid.addWidget(label("Summary", "secondary"), 3, 0, Qt.AlignTop)
+        brief_box = QVBoxLayout()
+        brief_box.setSpacing(tk.TIGHT)
+        brief_box.addWidget(self.brief)
+        brief_box.addWidget(self.brief_note)
+        grid.addLayout(brief_box, 3, 1)
         grid.setColumnStretch(1, 1)
         buttons = QHBoxLayout()
         buttons.addStretch()
@@ -393,6 +404,13 @@ class SettingsDialog(QDialog):
             "No OCR engine is installed, so text in pictures is listed as not read." if not installed else
             "Text read by OCR is marked. Off: pictures are skipped and listed as not read, which is quicker."
             if self.ocr.isChecked() else "Off: pictures are skipped and listed as not read.")
+        has_model = brief.available()
+        self.brief.setEnabled(has_model)
+        self.brief_note.setText(
+            "No AI-brief model is installed, so summaries are shown as lines only." if not has_model else
+            "A local model rewrites the summary into prose in its own words; the lines stay below, with their "
+            "references. Slower, and it can occasionally rephrase inexactly. Off: the lines only, which is quicker."
+            if self.brief.isChecked() else "Off: summaries are shown as lines from the document only.")
 
 
 def ocr_installed():
@@ -512,6 +530,7 @@ class MainWindow(QMainWindow):
         choice = self.settings.value("theme", "system")
         self.theme_choice = choice if choice in THEME_NAMES else "system"
         self.ocr_on = self.settings.value("ocr", True, type=bool)
+        self.brief_on = self.settings.value("brief", True, type=bool)
         if not self.ocr_on:
             os.environ[ocr.SWITCH_ENV] = "off"      # the workers inherit it: pictures are listed as not read
         self.motion = animations_enabled()
@@ -735,6 +754,11 @@ class MainWindow(QMainWindow):
         else:
             os.environ[ocr.SWITCH_ENV] = "off"
 
+    def set_brief(self, on):
+        """Write summaries as an AI brief, from Settings: the next Summarize uses it. The last summary is unchanged."""
+        self.brief_on = on
+        self.settings.setValue("brief", on)
+
     def show_settings(self):
         open_dialog(SettingsDialog(self), self.motion)
 
@@ -897,7 +921,8 @@ class MainWindow(QMainWindow):
         if not self.source or self.summary_state == "working":
             return
         self.working_level = self.chosen_level()
-        self.sum_job = Job(call, summarize, self.source, self.working_level, time_limit=SUMMARIZE_LIMIT)
+        self.sum_job = Job(call, brief.summarize_with_brief, self.source, self.working_level, self.brief_on,
+                           time_limit=SUMMARIZE_LIMIT)
         self.summary_state = "working"
         self.refresh_summary_controls()
         self.timer.start()
@@ -1144,8 +1169,9 @@ class MainWindow(QMainWindow):
             self.render_summary()
             if self.motion:
                 fade_in(self.summary_view, CONTENT_MS)
-            log.info("summary %s by %s: %d lines, %d of %d words (budget %d), %.1f s", value.level, value.method,
-                     len(value.lines), value.words, value.total, value.budget, seconds)
+            log.info("summary %s by %s: %d lines, %d of %d words (budget %d), brief %s, %.1f s", value.level,
+                     value.method, len(value.lines), value.words, value.total, value.budget,
+                     "yes" if value.brief_text else "no", seconds)   # whether, never the brief itself (no text in logs)
         else:
             self.summary_state, self.error = "error", value
             log.info("summary failed: %s, %.1f s", value, seconds)

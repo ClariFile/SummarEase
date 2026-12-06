@@ -1254,8 +1254,22 @@ class MainWindow(QMainWindow):
         self.summary_view = ReadingView("Summary", tk.SUMMARY_CHARS)
         self.summary_view.anchorClicked.connect(lambda url: self.follow(url, "summary"))
         self.notice.hide()                  # shown only when it has something to say (say)
+        # how the AI brief is written, beside the level's meaning: there whenever a brief can be written
+        self.style_label = label("AI brief", "hint")
+        self.style_switch = Segmented("AI brief style")
+        for key, name in present.STYLE_NAMES.items():
+            self.style_switch.addItem(name, key)
+        self.style_switch.setCurrentIndex(self.style_switch.findData(self.brief_style))
+        self.style_switch.setToolTip("Casual: the AI's own plain words. Exam: the document's own wording, only "
+                                     "joined and trimmed, for revision.")
+        self.style_switch.currentIndexChanged.connect(lambda: self.set_brief_style(self.style_switch.currentData()))
+        meaning = QHBoxLayout()
+        meaning.setSpacing(tk.RELATED)
+        meaning.addWidget(self.hint, 1)
+        meaning.addWidget(self.style_label)
+        meaning.addWidget(self.style_switch)
         self.summary_pane = card("Summary", self.summary_view, self.summary_status,
-                                 right=[self.copy_button, self.export_button], rows=[self.level, self.hint, self.notice])
+                                 right=[self.copy_button, self.export_button], rows=[self.level, meaning, self.notice])
 
         # workspace: side by side, or tabs when narrow
         self.splitter = QSplitter(Qt.Horizontal)
@@ -1284,7 +1298,7 @@ class MainWindow(QMainWindow):
                  self.input_switch, self.original_view, self.editor, self.paste_button, self.text_copy,
                  self.text_clear, self.source_copy, self.source_export, self.find_field, self.find_prev,
                  self.find_after, self.back_button, self.source_view, self.copy_button, self.export_button,
-                 self.level, self.summary_view)    # the screen's order
+                 self.level, self.style_switch, self.summary_view)    # the screen's order
         self._tab_order()
 
         QShortcut(QKeySequence.Paste, self, lambda: self.paste())
@@ -1307,6 +1321,7 @@ class MainWindow(QMainWindow):
         if zoom != 1.0:
             self._apply_zoom(zoom)
         self.refresh_summary_controls()
+        self._show_style()
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -1361,7 +1376,7 @@ class MainWindow(QMainWindow):
         t = tk.THEMES[name]
         QApplication.setPalette(qt_palette(t))
         self.setStyleSheet(style_sheet(t))
-        for w in (self.original_view, self.input_switch, self.level):
+        for w in (self.original_view, self.input_switch, self.level, self.style_switch):
             w.set_colors(t)
         self.render_source(keep_scroll=True)
         self.render_summary(keep_scroll=True)
@@ -1387,6 +1402,7 @@ class MainWindow(QMainWindow):
         On: the model starts reading the document shown, for the next Summarize."""
         self.brief_on = on
         self.settings.setValue("brief", on)
+        self._show_style()
         self.brief_problem = ""
         if on:
             self._prepare_brief()
@@ -1403,6 +1419,12 @@ class MainWindow(QMainWindow):
         self.show_text = on
         self.settings.setValue("extracted", on)
         self._layout_panes(force=True)
+
+    def _show_style(self):
+        """The Casual/Exam switch, only where a brief can be written (it is on and a model is installed)."""
+        on = self.brief_on and brief.installed()
+        self.style_label.setVisible(on)
+        self.style_switch.setVisible(on)
 
     def _prepare_brief(self):
         """Give the engine this document to read, in the background, if the brief is on and not yet given."""
@@ -1914,6 +1936,7 @@ class MainWindow(QMainWindow):
             return
         self.brief_style = style
         self.settings.setValue("brief_style", style)
+        self.style_switch.setCurrentIndex(self.style_switch.findData(style))
         s = self.summary
         if s and self.brief_on:
             self.engine.cancel()
@@ -2128,9 +2151,6 @@ class MainWindow(QMainWindow):
             return
         if anchor == present.COPY_BRIEF:
             self.copy_brief()
-            return
-        if anchor.startswith(present.STYLE_LINK):
-            self.set_brief_style(anchor[len(present.STYLE_LINK):])
             return
         if anchor == present.BRIEF_LINES:
             self.brief_open = not self.brief_open

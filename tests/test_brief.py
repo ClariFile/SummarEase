@@ -275,8 +275,7 @@ def test_the_brief_box_offers_copy_and_the_two_styles():
     s.brief_text = "Remote staff are happier but less connected."
     t = tk.THEMES["light"]
     casual = present.to_html(s, t, brief_style="casual")
-    assert f'href="{present.COPY_BRIEF}"' in casual and f'href="{present.STYLE_LINK}exam"' in casual
-    assert f'href="{present.STYLE_LINK}casual"' not in casual and "Written by AI" in casual   # the shown one is plain
+    assert f'href="{present.COPY_BRIEF}"' in casual and "Casual" in casual and "Written by AI" in casual
     exam = present.to_html(s, t, brief_style="exam", copied=True)
     assert "Condensed by AI" in exam and "Copied" in exam and present.COPY_BRIEF not in exam
     writing = present.to_html(s, t, brief_status="Writing…", brief_style="casual")

@@ -36,6 +36,7 @@ def window():
     w.motion = False        # app tests check where things end up; the motion has its own tests below
     w.show_text = True      # the Extracted text card, which most tests read; off by default (its own test)
     w._layout_panes(force=True)
+    w._show_style()         # no brief, so no Casual/Exam switch, whatever is installed here
     w.show()
     app.processEvents()
     yield w
@@ -487,6 +488,7 @@ def test_the_ai_box_copies_the_brief_headed_as_ai_and_switches_style(window, mon
     wait(lambda: window.sum_job is None)
     window.summary.brief_text = "Two office days a week are recommended."
     window.brief_style = "casual"
+    window.style_switch.setCurrentIndex(window.style_switch.findData("casual"))
     window.render_summary()
     window.follow(QUrl("#copy-brief"), "summary")
     copied = QGuiApplication.clipboard().text()
@@ -497,5 +499,7 @@ def test_the_ai_box_copies_the_brief_headed_as_ai_and_switches_style(window, mon
     monkeypatch.setattr(window.engine, "prepare", lambda *a: None)
     monkeypatch.setattr(window.engine, "write", lambda doc, level, style: asked.append(style) or 7)
     window.brief_on, window.brief_lines = True, None
-    window.follow(QUrl("#style-exam"), "summary")
+    window._show_style()
+    assert not window.style_switch.isHidden() and window.style_switch.currentData() == "casual"
+    window.style_switch.setCurrentIndex(window.style_switch.findData("exam"))
     assert asked == ["exam"] and window.summary.brief_text == "" and window.settings.value("brief_style") == "exam"

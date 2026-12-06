@@ -15,7 +15,6 @@ BRIEF_NOTE = ("Written by AI from {n} of the document’s own lines, in the mode
 EXAM_NOTE = ("Condensed by AI from {n} of the document’s own lines, keeping their wording where it can, but not word "
              "for word. Check it against those lines, the extracted text and the original.")
 COPY_BRIEF = "#copy-brief"       # the AI box's Copy
-STYLE_LINK = "#style-"           # + "casual" or "exam": how the brief is written
 STYLE_NAMES = {"casual": "Casual", "exam": "Exam"}
 COPIED_HEAD = "AI brief ({style}, {level}), written by AI from the document's own lines; check it against them."
 LINK_CHARS = 32     # a section name used as a reference is shortened beyond this
@@ -132,7 +131,7 @@ def to_html(summary, t, details=False, brief_open=False, brief_status="", brief_
     """The summary pane: each line with a link to where it comes from ("#l<line id>": that line in the Source pane).
     With an AI brief (or one being written: brief_status says so until its first words), the brief comes first, then
     the link to the lines it was written from (shown when brief_open), then the level's lines, word for word.
-    brief_style: "casual" or "exam", shown as a switch in the brief's box (None: no switch); copied: Copy just ran."""
+    brief_style: "casual" or "exam", named in the brief's caption (None: not named); copied: Copy just ran."""
     link = lambda l: (f' <a href="#l{l.id}" style="color:{t["link"]}; font-size:{tk.TEXT_CAPTION}px; '
                       f'text-decoration:none;">{escape(where(summary, l)).replace(" ", "&nbsp;")}</a>')   # never split "p. 3"
     tag = lambda l: (f'<span style="color:{t["secondary"]}; font-size:{tk.TEXT_CAPTION}px;">{escape(mark(summary, l))}'
@@ -143,15 +142,12 @@ def to_html(summary, t, details=False, brief_open=False, brief_status="", brief_
         # the brief in its own box, so it is never taken for the document's words; its lines one click away
         quiet = f'color:{t["secondary"]}; font-size:{tk.TEXT_CAPTION}px;'
         a = lambda href, text: f'<a href="{href}" style="color:{t["link"]}; text-decoration:none;">{text}</a>'
-        switch = ""
-        if brief_style:                 # the style shown plainly, the other one a link
-            switch = " &nbsp;·&nbsp; ".join(
-                f'<span style="color:{t["text"]}; font-weight:{tk.WEIGHT_STRONG};">{name}</span>' if key == brief_style
-                else a(STYLE_LINK + key, name) for key, name in STYLE_NAMES.items())
+        switch = (f'<span style="color:{t["text"]};">{STYLE_NAMES[brief_style]}</span>'
+                  if brief_style in STYLE_NAMES else "")       # the style it was written in; switched above the box
         copy = ("Copied" if copied else a(COPY_BRIEF, "Copy")) if summary.brief_text and not brief_status else ""
         caption = (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:{tk.RELATED}px; {quiet}">'
                    f'<tr><td><span style="font-weight:{tk.WEIGHT_STRONG}; letter-spacing:{tk.SPACED}px;">AI BRIEF</span>'
-                   f'{" &nbsp;&nbsp; " + switch if switch else ""}</td><td align="right">{copy}</td></tr></table>')
+                   f'{" &nbsp;·&nbsp; " + switch if switch else ""}</td><td align="right">{copy}</td></tr></table>')
         inner = [caption] + [f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px;">{escape(p)}</p>'
                              for p in summary.brief_text.split("\n") if p.strip()]
         if brief_status:

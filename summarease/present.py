@@ -133,22 +133,29 @@ def to_html(summary, t, details=False, brief_open=False, brief_status=""):
     out = [f'<body style="font-family:\'{tk.FONT}\'; font-size:{tk.TEXT_READING}px; color:{t["text"]};">']
     small = f'color:{t["secondary"]}; font-size:{tk.TEXT_SECONDARY}px;'
     if summary.brief_text or brief_status:
-        out += [f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px;">{escape(p)}</p>'
-                for p in summary.brief_text.split("\n") if p.strip()]
+        # the brief in its own box, so it is never taken for the document's words; its lines one click away
+        caption = (f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px; color:{t["secondary"]}; '
+                   f'font-size:{tk.TEXT_CAPTION}px; font-weight:{tk.WEIGHT_STRONG}; letter-spacing:{tk.SPACED}px;">'
+                   f'AI BRIEF</p>')
+        inner = [caption] + [f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px;">{escape(p)}</p>'
+                             for p in summary.brief_text.split("\n") if p.strip()]
         if brief_status:
-            out.append(f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px; {small}"><i>{escape(brief_status)}</i></p>')
+            inner.append(f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px; {small}"><i>{escape(brief_status)}</i></p>')
         n = len(summary.brief_lines)
         if n:
             toggle = "Hide them" if brief_open else "Show them"
-            out.append(f'<p style="margin-top:0; margin-bottom:{tk.TIGHT}px; {small}">'
-                       f'{escape(BRIEF_NOTE.format(n=f"{n} line" + "s" * (n != 1)))} '
-                       f'<a href="{BRIEF_LINES}" style="color:{t["link"]};">{toggle}</a></p>')
+            inner.append(f'<p style="margin-top:{tk.TIGHT}px; margin-bottom:0; {small}">'
+                         f'{escape(BRIEF_NOTE.format(n=f"{n} line" + "s" * (n != 1)))} '
+                         f'<a href="{BRIEF_LINES}" style="color:{t["link"]};">{toggle}</a></p>')
         if brief_open:
-            out += [f'<table cellspacing="0" cellpadding="0" style="margin-top:0; margin-bottom:{tk.TIGHT}px; '
-                    f'margin-left:{tk.PAD}px; {small}"><tr><td width="{tk.GROUP}">'
-                    f'{"§" if l.kind == "heading" else "•"}</td><td>{escape(l.text)}{link(l)}</td></tr></table>'
-                    for l in summary.brief_lines]
-        out.append(f'<p style="margin-top:{tk.GROUP}px; margin-bottom:{tk.RELATED}px; font-weight:{tk.WEIGHT_STRONG};">'
+            inner += [f'<table cellspacing="0" cellpadding="0" style="margin-top:{tk.RELATED}px; margin-bottom:0; '
+                      f'{small}"><tr><td width="{tk.GROUP}">'
+                      f'{"§" if l.kind == "heading" else "•"}</td><td>{escape(l.text)}{link(l)}</td></tr></table>'
+                      for l in summary.brief_lines]
+        out.append(f'<table width="100%" cellspacing="0" cellpadding="{tk.GROUP}" border="{tk.HAIR}" '
+                   f'style="border-collapse:collapse; border-style:solid; border-color:{t["divider"]}; '
+                   f'margin-bottom:{tk.GROUP}px;" bgcolor="{t["window"]}"><tr><td>{"".join(inner)}</td></tr></table>')
+        out.append(f'<p style="margin-top:{tk.RELATED}px; margin-bottom:{tk.RELATED}px; font-weight:{tk.WEIGHT_STRONG};">'
                    f'{escape(LEVEL_NAMES[summary.level])}, word for word from the document</p>')
     if summary.gaps:
         toggle = "Hide details" if details else "Show details"

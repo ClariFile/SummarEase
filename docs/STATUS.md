@@ -2,6 +2,23 @@
 
 2026-12-06 · decision record 1.0 (1.1 proposed)
 
+## Redesign: three boxes, a Text side, smooth motion (2026-12-06, owner's request)
+
+- **Asked:** the interface looked poor and unclear; pasted text should be summarized from the Original area with
+  Paste and Copy buttons, the Original having a document side and a text side; each content in its own box; smooth
+  animation and transitions.
+- **Layout:** Original, Extracted text and Summary are cards with the same header (title, status, actions), lined
+  up. Violet is on Summarize only; Settings, Help and Clear are quiet buttons. The level is a segmented picker, its
+  one-line meaning beside Summarize. The AI brief sits in its own box, labelled, above the word-for-word lines.
+- **Text side:** the Original card switches between Document (the pages, or a drop zone that opens a file when
+  clicked) and Text (type or paste; Paste, Copy, Clear, a word count). The side shown is what is summarized;
+  switching back to Document restores the open file without reading it again. Pasted text is still kept in memory
+  only (C9).
+- **Motion:** the picker's highlight slides (180 ms ease-out); Document/Text crossfade (160 ms); a link or click
+  glides the panes to the place (280 ms ease-in-out) and the mark on the page fades in; a working indicator turns
+  while pages are drawn. All off with Windows' animation effects off.
+- **Checked:** full suite (200 passing; new tests for the Text side, the picker's keys, and each motion).
+
 ## Three panes, a faster brief, and Brief on short documents (2026-12-06, owner's choices; record 1.1 proposed)
 
 - **Asked:** the original shown too, as three panes (the original, scrollable; the extracted text, to match against

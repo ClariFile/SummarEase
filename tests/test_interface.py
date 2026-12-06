@@ -53,7 +53,7 @@ def test_paste_prefers_copied_text_to_its_picture_and_opens_a_copied_file(window
 
 def test_the_clipboard_with_nothing_usable_says_so(window):
     window.take(QMimeData())
-    assert "no text or picture" in window.source_status.text()
+    assert "no text or picture" in window.source_status.full
 
 
 @pytest.mark.parametrize("m, ok, words", [

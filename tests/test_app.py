@@ -11,8 +11,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QUrl  # noqa: E402
-from PySide6.QtGui import QFont, QFontMetrics  # noqa: E402
+from PySide6.QtCore import QRectF, Qt, QUrl  # noqa: E402
+from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -33,6 +33,7 @@ def window():
     app = QApplication.instance() or QApplication([])
     w = MainWindow()
     w.brief_on = False      # app tests use the fast extractive path; the AI brief has its own tests (test_brief.py)
+    w.motion = False        # app tests check where things end up; the motion has its own tests below
     w.show()
     app.processEvents()
     yield w
@@ -144,24 +145,24 @@ def test_a_link_in_the_summary_scrolls_the_source_there(window, tmp_path):
     assert window.tabs.currentWidget() is window.source_pane
 
 
-def test_wide_windows_show_three_panes_narrow_windows_use_tabs_pasted_text_has_no_original(window, tmp_path):
+def test_wide_windows_show_three_cards_narrow_windows_use_tabs(window, tmp_path):
     window.resize(2000, 800)      # offscreen fonts are larger than on screen
     QApplication.processEvents()
     assert window.stack.currentWidget() is window.splitter and window.original_pane.isVisible()
     original, source, summary = window.splitter.sizes()
     assert summary > original > source > 0                              # Summary widest
+    heads = [p.title.mapTo(window, p.title.rect().topLeft()).y() for p in
+             (window.original_pane, window.source_pane, window.summary_pane)]
+    assert len(set(heads)) == 1                                         # the three titles line up
     window.resize(800, 800)
     QApplication.processEvents()
     assert window.stack.currentWidget() is window.tabs
     assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Original", "Extracted text", "Summary"]
-    window.paste_text("Invented words, pasted.")                        # no original: two tabs
-    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Extracted text", "Summary"]
-    window.resize(2000, 800)      # offscreen fonts are larger than on screen
+    window.paste_text("Invented words, pasted.")                        # text: still three, the Original on Text
+    assert window.tabs.count() == 3 and window.input_switch.currentData() == "text"
+    window.resize(2000, 800)
     QApplication.processEvents()
-    assert window.tabs.count() == 0 and not window.original_pane.isVisible()
-    assert window.splitter.sizes()[0] == 0 and window.source_pane.isVisible() and window.summary_pane.isVisible()
-    read_in(window, make_text_pdf(tmp_path / "t.pdf", pages=1))         # a file again: three
-    assert window.original_pane.isVisible()
+    assert window.tabs.count() == 0 and window.original_pane.isVisible()
 
 
 def test_the_original_is_drawn_and_a_summary_line_is_marked_on_its_page(window, tmp_path):
@@ -170,7 +171,7 @@ def test_the_original_is_drawn_and_a_summary_line_is_marked_on_its_page(window, 
     before = hashlib.sha256(pdf.read_bytes()).hexdigest()
     read_in(window, pdf)
     wait(lambda: window.page_job is None)
-    assert sorted(window.pages) == [1, 2, 3, 4] and window.original_status.text().startswith("4 pages")
+    assert sorted(window.pages) == [1, 2, 3, 4] and window.original_status.full.startswith("4 pages")
     assert window.unit_pos == {n: (n, 0.0) for n in (1, 2, 3, 4)}       # a PDF's units are its pages
     summarize_in(window, "detailed")
     last = window.summary.lines[-1]
@@ -231,12 +232,13 @@ def test_the_tab_order_follows_the_screen(window):
     window.find_field.setText("words")
     order, w = [], window.open_button
     w.setFocus()
-    for _ in range(13):
+    for _ in range(17):
         order.append(w)
         w = w.nextInFocusChain()
         while not (w.focusPolicy() & 0x1) or not w.isVisibleTo(window) or not w.isEnabled():  # Tab skips these
             w = w.nextInFocusChain()
-    assert order[:12] == [window.open_button, window.paste_button, window.settings_button, window.help_button,
+    assert order[:16] == [window.open_button, window.settings_button, window.help_button, window.input_switch,
+                          window.editor, window.paste_button, window.text_copy, window.text_clear,
                           window.source_copy, window.source_export, window.find_field, window.find_prev,
                           window.find_after, window.source_view, window.level, window.summarize_button]
 
@@ -259,11 +261,11 @@ def test_an_unknown_format_and_an_unreadable_file_are_said_plainly(window, tmp_p
     other = tmp_path / "notes.txt"
     other.write_text("x", encoding="utf-8")
     window.open_file(other)
-    assert window.read_job is None and "PDF, PPTX, DOCX, ODT, JPG, PNG and HEIC" in window.source_status.text()
+    assert window.read_job is None and "PDF, PPTX, DOCX, ODT, JPG, PNG and HEIC" in window.source_status.full
     bad = tmp_path / "broken.pdf"
     bad.write_bytes(b"%PDF-1.4 not really a pdf")
     read_in(window, bad)
-    assert window.source_status.text() == "Couldn't open broken.pdf: corrupt or unreadable PDF."
+    assert window.source_status.full == "Couldn't open broken.pdf: corrupt or unreadable PDF."
 
 
 # -- M3 and the audit's UX proposals the owner took on 2026-10-20 (UX1, UX4; H7) -------------------------------------
@@ -290,7 +292,7 @@ def test_find_in_the_source_goes_round_and_says_when_there_is_no_match(window):
     assert window.find_next() and window.source_view.textCursor().selectionStart() > first
     assert window.find_next() and window.source_view.textCursor().selectionStart() == first   # wrapped
     window.find_field.setText("absent quokka")
-    assert not window.find_next() and window.source_status.text() == "No match in the source."
+    assert not window.find_next() and window.source_status.full == "No match in the source."
 
 
 def test_text_zoom_scales_both_panes_and_the_reading_column(window):
@@ -313,7 +315,7 @@ def test_the_readable_text_can_be_copied_and_exported(window, tmp_path):
     out.mkdir()
     window.export_to(out / "Text.pdf", "source")
     wait(lambda: window.export_job is None)
-    assert [p.name for p in out.iterdir()] == ["Text.pdf"] and "Exported as Text.pdf" in window.source_status.text()
+    assert [p.name for p in out.iterdir()] == ["Text.pdf"] and "Exported as Text.pdf" in window.source_status.full
 
 
 def test_cancel_stops_the_work_and_keeps_what_is_shown(window, tmp_path):
@@ -393,3 +395,66 @@ def test_the_ai_brief_flows_in_at_a_steady_pace_and_lands_whole(window):
     wait(lambda: window.brief_shown == len(window.summary.brief_text) and not window.reveal_timer.isActive())
     text = window.summary_view.toPlainText()
     assert "Remote staff are happier.\nTwo office days are proposed." in text and BRIEF_MARK not in text
+
+
+def test_typed_text_is_summarized_and_switching_back_restores_the_open_file(window, tmp_path):
+    window.resize(2000, 800)
+    pdf = make_text_pdf(tmp_path / "t.pdf", pages=2)
+    read_in(window, pdf)
+    wait(lambda: window.page_job is None)
+    assert window.input_switch.currentData() == "document" and window.source_kind == "file"
+    window.input_switch.setCurrentIndex(window.input_switch.findData("text"))     # the person turns to Text
+    assert window.source is None and not window.summarize_button.isEnabled()     # nothing typed: nothing to do
+    window.editor.setPlainText("The invented river rose two metres. The bridge was closed for a day.")
+    assert window.summarize_button.isEnabled()
+    summarize_in(window, "key")                                                    # at once, without the pause
+    assert window.name == "Pasted text (not stored)" and "river rose" in window.summary_view.toPlainText()
+    window.input_switch.setCurrentIndex(window.input_switch.findData("document"))
+    assert window.name == "t.pdf" and window.page_job is None and sorted(window.pages) == [1, 2]   # not read again
+    window.input_switch.setCurrentIndex(window.input_switch.findData("text"))
+    assert window.name == "Pasted text (not stored)" and "river rose" in window.source_view.toPlainText()
+
+
+def test_the_text_sides_paste_copy_and_clear(window):
+    QGuiApplication.clipboard().setText("Invented words from the clipboard.")
+    window.paste_button.click()
+    assert window.input_switch.currentData() == "text" and window.source_kind == "text"
+    assert window.editor.toPlainText() == "Invented words from the clipboard." and window.text_count.text() == "5 words"
+    QGuiApplication.clipboard().setText("")
+    window.text_copy.click()
+    assert QGuiApplication.clipboard().text() == "Invented words from the clipboard."
+    window.text_clear.click()
+    assert window.editor.toPlainText() == "" and window.source is None and not window.summarize_button.isEnabled()
+
+
+def test_the_level_picker_answers_the_keyboard(window):
+    window.level.setFocus()
+    QTest.keyClick(window.level, Qt.Key_Home)
+    assert window.chosen_level() == "brief"
+    QTest.keyClick(window.level, Qt.Key_Right)
+    assert window.chosen_level() == "key" and window.hint.text() == LEVEL_HINTS["key"]
+    QTest.keyClick(window.level, Qt.Key_End)
+    assert window.chosen_level() == "comprehensive"
+
+
+def test_with_motion_on_the_highlight_slides_the_view_glides_and_the_mark_fades_in(window, tmp_path):
+    window.motion = True
+    window.resize(2000, 800)
+    level = window.level
+    start = QRectF(level.pill)
+    level.setCurrentIndex(level.findData("comprehensive"))
+    assert level.slide.state() == level.slide.State.Running and level.pill == start   # it moves, not jumps
+    wait(lambda: level.slide.state() == level.slide.State.Stopped)
+    assert level.pill == level._rects()[level.currentIndex()]                         # and lands on the choice
+    window.paste_text("\n\n".join(f"Invented paragraph {i} about rivers and bridges." for i in range(300)))
+    bar = window.source_view.verticalScrollBar()
+    from summarease.app import glide
+    glide(bar, bar.maximum(), True)
+    assert bar.value() < bar.maximum()                                                # on its way
+    wait(lambda: bar.value() == bar.maximum())
+    read_in(window, make_text_pdf(tmp_path / "t.pdf", pages=1))
+    wait(lambda: window.page_job is None)
+    page = window.original_view
+    page.mark(1, [(0.1, 0.1, 0.5, 0.12)])
+    assert page.mark_alpha < page.MARK_ALPHA                                          # fading in
+    wait(lambda: page.mark_alpha == page.MARK_ALPHA)

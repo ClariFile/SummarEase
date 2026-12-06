@@ -19,7 +19,7 @@ from pathlib import Path
 
 from PySide6.QtCore import (
     QBuffer, QEasingCurve, QEvent, QIODevice, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QRegularExpression,
-    QSettings, QStandardPaths, Qt, QTimer, Signal,
+    QSettings, QSize, QStandardPaths, Qt, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPalette,
@@ -27,8 +27,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractScrollArea, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGraphicsOpacityEffect,
-    QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPushButton, QSplitter, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
+    QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from . import brief, export, present
@@ -56,27 +56,38 @@ MATCH_MS = 150          # after a click in the extracted text, the original show
 EMPTY_ORIGINAL = "The original's pages appear here."
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 0.1, 0.8, 2.0     # text zoom of both reading panes
 FORMATS = "PDF, PPTX, DOCX, ODT, JPG, PNG and HEIC"
-EMPTY_SOURCE = (f"Open a document or a photo of a page ({FORMATS}), drop one here, or paste text or a picture. "
-                "Nothing you paste is stored.")
+EMPTY_SOURCE = ("The words read from the original appear here, so you can check them against it. Nothing you "
+                "paste is stored.")
 PASTED_PICTURE = "Pasted picture (not stored)"
 THEME_NAMES = {"system": "Match Windows", "light": "Light", "dark": "Dark"}
-# Motion (Emil Kowalski's rules): only what happens now and then fades, never what is pressed many times a day
-# (zoom, find, level, tabs); opacity only, on a strong ease-out, retargeted from where it is; exits faster than
-# entrances; none with Windows' animation effects off (Reduce motion).
+# Motion (Emil Kowalski's rules): every movement has a reason (where something went, what changed) and stays short;
+# never on what is pressed many times a day (zoom, find, the narrow window's tabs); strong ease-out for what enters,
+# strong ease-in-out for what moves on screen; retargeted from where it is; exits faster than entrances; none with
+# Windows' animation effects off (Reduce motion).
 FADE_IN_MS, FADE_OUT_MS = 200, 140     # the drop overlay
 CONTENT_MS = 240                        # a new document's text, or a new summary, settling in
 DIALOG_MS = 200                         # Settings and Help opening (closing is at once)
+SLIDE_MS = 180                          # a choice's highlight sliding to the new choice (level, Document or Text)
+SWITCH_MS = 160                         # the Original card changing between the document and the text
+GLIDE_MS = 280                          # a pane scrolling to the place a link or a click asked for
+MARK_MS = 200                           # a mark on the original's page fading in
+SPIN_MS = 900                           # one turn of the working indicator while pages are drawn
+TEXT_MS = 600                           # typing pauses this long before the text becomes what is summarized
+PASTED_TEXT = "Pasted text (not stored)"
+TEXT_HINT = "Type or paste text here, then press Summarize. It is kept in memory only, never stored."
 SETTINGS_NOTE = ("Kept on this computer only: appearance, text size and OCR. Nothing about your documents or what "
                  "you paste.")
-EMPTY_SUMMARY = "Open a document or paste text, then press Summarize."
-READY_SUMMARY = "Choose a detail level and press Summarize."
+EMPTY_SUMMARY = "Open a file, or type or paste text on the Original's Text side, then press Summarize."
+READY_SUMMARY = "Choose a detail level, then press Summarize."
 log = logging.getLogger("summarease")
 HELP = """<p><b>SummarEase</b> summarizes documents and pasted text on this computer. It makes no network
 connections: nothing you open or paste leaves the computer.</p>
-<p>Three panes: the <b>original</b>, as pages; the <b>extracted text</b>, the words SummarEase read from it; and the
-<b>summary</b>. Click in the extracted text, or a link in the summary, and the original shows that place, marked; the
-two scroll together. Word, PowerPoint and ODT files are drawn as pages by your installed Microsoft Office, from a
-temporary copy that is deleted afterwards; Office itself may go online, which SummarEase can't control.</p>
+<p>Three boxes: the <b>Original</b>, the <b>Extracted text</b> (the words SummarEase read, to check against the
+original) and the <b>Summary</b>. The Original has two sides: <b>Document</b>, the open file's pages, and <b>Text</b>,
+where you type or paste text. The side shown is what is summarized. Click in the extracted text, or a link in the
+summary, and the original shows that place, marked; the two scroll together. Word, PowerPoint and ODT files are drawn
+as pages by your installed Microsoft Office, from a temporary copy that is deleted afterwards; Office itself may go
+online, which SummarEase can't control.</p>
 <p>Every summary line is taken word for word from the document, with a link to where it is. The <b>AI brief</b> above
 it is written on this computer by a local model, from those lines, in its own words: it can occasionally rephrase
 inexactly, so the lines it used are one click away. Your documents are only read, never changed.
@@ -86,7 +97,7 @@ you choose, and never replaces a file.</p>
 picture can be pasted, and a file, picture or text dropped on the window; a pasted or dropped picture is read in
 memory and not stored.</p>
 <p>Settings (appearance, text size, OCR, the AI brief) are kept on this computer only, in {settings}.</p>
-<p><b>Keys</b><br>Ctrl+O open · Ctrl+V paste text or a picture · Ctrl+, settings · Ctrl+F find in the extracted text · Enter / Shift+Enter next / previous
+<p><b>Keys</b><br>Ctrl+O open · Ctrl+V paste text (to the Text side) or a picture · Ctrl+, settings · Ctrl+F find in the extracted text · Enter / Shift+Enter next / previous
 match<br>Ctrl+= / Ctrl+- / Ctrl+0 text size · Esc cancel the work in progress</p>
 <p><b>Licences</b><br>SummarEase is free software under the GNU Affero General Public License, version 3. It uses
 PyMuPDF (GNU AGPL 3), Qt for Python (PySide6, GNU LGPL 3), Tesseract OCR (Apache 2.0), RapidOCR with PaddleOCR's
@@ -100,9 +111,13 @@ def style_sheet(t):
     return f"""
 QWidget {{ font-family: "{tk.FONT}"; font-size: {tk.TEXT_BODY}px; color: {t['text']}; }}
 QMainWindow, QWidget#page {{ background: {t['window']}; }}
-QFrame#pane {{ background: {t['base']}; border-radius: {tk.RADIUS_PANEL}px; }}
+QFrame#card {{ background: {t['base']}; border: {tk.HAIR}px solid {t['divider']}; border-radius: {tk.RADIUS_PANEL}px; }}
+QWidget#cardhead, QWidget#cardbody {{ background: transparent; }}
+QFrame#rule {{ background: {t['divider']}; border: none; }}
+QLabel#cardtitle {{ font-weight: {tk.WEIGHT_STRONG}; }}
 QLabel#brand, QLabel#title {{ font-size: {tk.TEXT_HEADING}px; font-weight: {tk.WEIGHT_STRONG}; }}
 QLabel#docname, QLabel#secondary {{ color: {t['secondary']}; }}
+QLabel#cardstatus {{ color: {t['secondary']}; font-size: {tk.TEXT_SECONDARY}px; }}
 QLabel#hint, QLabel#notice {{ font-size: {tk.TEXT_SECONDARY}px; color: {t['secondary']}; }}
 QLabel#notice[state="error"] {{ color: {t['red']}; }}
 QLabel#caption {{ font-size: {tk.TEXT_CAPTION}px; font-weight: {tk.WEIGHT_STRONG}; color: {t['secondary']};
@@ -119,6 +134,12 @@ QPushButton#primary {{ background: {t['primary']}; color: {t['on_primary']}; bor
 QPushButton#primary:hover {{ background: {t['primary_hover']}; border-color: {t['primary_hover']}; }}
 QPushButton#primary:disabled {{ background: {t['disabled_fill']}; color: {t['disabled']};
                                 border-color: {t['disabled_fill']}; }}
+QPushButton#quiet {{ border-color: transparent; color: {t['secondary']}; }}
+QPushButton#quiet:hover {{ color: {t['text']}; }}
+QPushButton#quiet:disabled {{ border-color: transparent; }}
+QPushButton#quiet:focus {{ border: {tk.HAIR + 1}px solid {t['accent']}; }}
+QPlainTextEdit#editor {{ background: transparent; border: none; font-size: {tk.TEXT_READING}px;
+                         selection-background-color: {t['selection']}; selection-color: {t['text']}; }}
 QLineEdit {{ border: {tk.HAIR}px solid {t['control']}; border-radius: {tk.RADIUS_CONTROL}px; background: {t['base']};
              padding: {tk.RELATED - tk.HAIR}px {tk.RELATED + tk.TIGHT}px; min-height: {tk.CONTROL_TEXT}px;
              selection-background-color: {t['selection']}; selection-color: {t['text']}; }}
@@ -129,7 +150,7 @@ QComboBox:hover {{ background: {t['hover']}; }}
 QComboBox::drop-down {{ border: none; width: {tk.PAD}px; }}
 QComboBox QAbstractItemView {{ background: {t['raised']}; border: {tk.HAIR}px solid {t['divider']};
                                selection-background-color: {t['selection']}; selection-color: {t['text']}; }}
-QTextBrowser {{ background: {t['base']}; border: none; selection-background-color: {t['selection']};
+QTextBrowser {{ background: transparent; border: none; selection-background-color: {t['selection']};
                 selection-color: {t['text']}; }}
 QSplitter::handle {{ background: {t['window']}; }}
 QTabWidget::pane {{ border: none; }}
@@ -201,6 +222,199 @@ def fade_in(widget, ms):
     anim.start()
 
 
+def ease_in_out():
+    """A strong ease-in-out (cubic-bezier(0.77, 0, 0.175, 1)), for what moves on screen: a pane scrolling to a place."""
+    curve = QEasingCurve(QEasingCurve.BezierSpline)
+    curve.addCubicBezierSegment(QPointF(0.77, 0), QPointF(0.175, 1), QPointF(1, 1))
+    return curve
+
+
+def glide(bar, value, motion, done=None):
+    """Scroll to value in GLIDE_MS on the ease-in-out, so the eye follows where the view went; at once with motion off
+    or for a step too small to see. A new glide takes over from where a running one is. done runs when it ends."""
+    running = getattr(bar, "_glide", None)
+    if running:
+        running[0].stop()
+        if running[1]:
+            running[1]()
+    bar._glide = None
+    value = max(bar.minimum(), min(bar.maximum(), round(value)))
+    if not motion or abs(value - bar.value()) < 4:
+        bar.setValue(value)
+        if done:
+            done()
+        return
+    anim = QPropertyAnimation(bar, b"value", bar)
+    anim.setDuration(GLIDE_MS)
+    anim.setStartValue(bar.value())
+    anim.setEndValue(value)
+    anim.setEasingCurve(ease_in_out())
+    bar._glide = (anim, done)
+
+    def end():
+        bar._glide = None
+        if done:
+            done()
+    anim.finished.connect(end)
+    anim.start()
+
+
+def motion_of(widget):
+    """Whether the window a widget is in moves things (MainWindow.motion: Windows' animation effects)."""
+    return getattr(widget.window(), "motion", True)
+
+
+class Segmented(QWidget):
+    """A few choices side by side, one chosen: a track with a raised pill behind the chosen one, which slides to a new
+    choice (SLIDE_MS, ease-out; at once with motion off). Mouse, or Left, Right, Home and End. It answers the few
+    QComboBox calls the window uses (addItem, findData, currentData, setCurrentIndex, currentIndexChanged)."""
+    currentIndexChanged = Signal(int)
+    INSET = tk.TIGHT - tk.HAIR         # between the track's edge and the pill
+    HEIGHT = tk.CONTROL_TEXT + 2 * tk.RELATED   # as tall as a button
+
+    def __init__(self, name):
+        super().__init__()
+        self.setAccessibleName(name)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.items, self.index, self.hover = [], -1, -1
+        self.colors = tk.THEMES["light"]
+        self.pill = QRectF()
+        self.slide = QVariantAnimation(self)
+        self.slide.setDuration(SLIDE_MS)
+        self.slide.setEasingCurve(ease_out())
+        self.slide.valueChanged.connect(self._slid)
+
+    def addItem(self, text, data=None):
+        self.items.append((text, data))
+        self.updateGeometry()
+        if self.index < 0:
+            self.setCurrentIndex(0)
+
+    def count(self):
+        return len(self.items)
+
+    def itemText(self, i):
+        return self.items[i][0]
+
+    def findData(self, data):
+        return next((i for i, (_, d) in enumerate(self.items) if d == data), -1)
+
+    def currentIndex(self):
+        return self.index
+
+    def currentData(self):
+        return self.items[self.index][1] if self.index >= 0 else None
+
+    def setCurrentIndex(self, i):
+        if not 0 <= i < len(self.items) or i == self.index:
+            return
+        first, self.index = self.index < 0, i
+        target = self._rects()[i]
+        self.slide.stop()
+        if not first and self.isVisible() and motion_of(self):
+            self.slide.setStartValue(QRectF(self.pill))
+            self.slide.setEndValue(target)
+            self.slide.start()
+        else:
+            self.pill = target
+        self.setAccessibleDescription(self.items[i][0])
+        self.update()
+        self.currentIndexChanged.emit(i)
+
+    def set_colors(self, t):
+        self.colors = t
+        self.update()
+
+    def _widths(self, pad):
+        fm = self.fontMetrics()
+        return [fm.horizontalAdvance(text) + 2 * pad for text, _ in self.items]
+
+    def sizeHint(self):
+        return QSize(sum(self._widths(tk.GROUP)) + 2 * self.INSET, self.HEIGHT)
+
+    def minimumSizeHint(self):
+        return QSize(sum(self._widths(tk.RELATED)) + 2 * self.INSET, self.HEIGHT)
+
+    def _rects(self):
+        """Each choice's place: widths in proportion to their names, filling the track."""
+        widths = self._widths(tk.GROUP)
+        scale = (self.width() - 2 * self.INSET) / max(1, sum(widths))
+        out, x = [], float(self.INSET)
+        for w in widths:
+            out.append(QRectF(x, self.INSET, w * scale, self.height() - 2 * self.INSET))
+            x += w * scale
+        return out
+
+    def _slid(self, rect):
+        self.pill = rect
+        self.update()
+
+    def _at(self, pos):
+        return next((i for i, r in enumerate(self._rects()) if r.contains(QPointF(pos))), -1)
+
+    def paintEvent(self, e):
+        t, p = self.colors, QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(t["divider"]), tk.HAIR))
+        p.setBrush(QColor(t["window"]))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), tk.RADIUS_CONTROL, tk.RADIUS_CONTROL)
+        if self.index >= 0:
+            focus = self.hasFocus()
+            p.setPen(QPen(QColor(t["accent"] if focus else t["divider"]), 2 if focus else tk.HAIR))
+            p.setBrush(QColor(t["raised"]))
+            radius = tk.RADIUS_CONTROL - self.INSET / 2
+            p.drawRoundedRect(self.pill.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+        font = QFont(self.font())
+        for i, (rect, (text, _)) in enumerate(zip(self._rects(), self.items)):
+            chosen = i == self.index
+            font.setWeight(QFont.Weight(tk.WEIGHT_STRONG) if chosen else QFont.Normal)
+            p.setFont(font)
+            p.setPen(QColor(t["disabled"] if not self.isEnabled() else
+                            t["text"] if chosen or i == self.hover else t["secondary"]))
+            p.drawText(rect, Qt.AlignCenter, text)
+        p.end()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.slide.stop()
+        if self.index >= 0:
+            self.pill = self._rects()[self.index]
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and (i := self._at(e.position())) >= 0:
+            self.setFocus(Qt.MouseFocusReason)
+            self.setCurrentIndex(i)
+
+    def mouseMoveEvent(self, e):
+        i = self._at(e.position())
+        if i != self.hover:
+            self.hover = i
+            self.update()
+
+    def leaveEvent(self, e):
+        self.hover = -1
+        self.update()
+
+    def keyPressEvent(self, e):
+        last = len(self.items) - 1
+        target = {Qt.Key_Left: self.index - 1, Qt.Key_Right: self.index + 1, Qt.Key_Home: 0, Qt.Key_End: last}.get(e.key())
+        if target is None:
+            super().keyPressEvent(e)
+        else:
+            self.setCurrentIndex(max(0, min(last, target)))
+
+    def focusInEvent(self, e):
+        super().focusInEvent(e)
+        self.update()
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        self.update()
+
+
 def open_dialog(dialog, motion):
     """Show a modal dialog, fading in (DIALOG_MS) unless motion is off; it closes at once."""
     if motion:
@@ -229,7 +443,7 @@ def describe_drop(mime):
             return True, "Drop to open", more
         return False, "SummarEase can't open this kind of file", f"It reads {FORMATS} files."
     if mime.hasText() and mime.text().strip():
-        return True, "Drop to show this text", "It is not stored."
+        return True, "Drop to summarize this text", "It goes to the Text side. It is not stored."
     if mime.hasImage():
         return True, "Drop to read this picture", "Its text is read by OCR, on this computer. It is not stored."
     return False, "Nothing here to open", f"Drop a {FORMATS} file, a picture or text."
@@ -508,20 +722,35 @@ class ReadingView(QTextBrowser):
 
 
 class PagesView(QAbstractScrollArea):
-    """The Original pane's pages, one under another, fitted to the pane's width. Only the pages in sight are decoded
-    and scaled (a few kept), so a long document stays light. A mark shows where a line or a match is. moved: the
-    person scrolled (not set_position)."""
+    """The Original card's pages, one under another on a grey well, fitted to the card's width. Only the pages in
+    sight are decoded and scaled (a few kept), so a long document stays light. A mark shows where a line or a match is
+    (it fades in, and the view glides to it). With no document, the well is a drop zone that opens a file when
+    clicked (open_requested); while pages are drawn, a working indicator turns. moved: the person scrolled."""
     moved = Signal()
+    open_requested = Signal()
     KEEP = 12       # scaled pages kept
+    MARK_ALPHA = 70
 
     def __init__(self):
         super().__init__()
         self.setFrameShape(QFrame.NoFrame)
         self.setAccessibleName("Original pages")
         self.setFocusPolicy(Qt.StrongFocus)
-        self.pages, self.cache, self.hit, self.message = [], OrderedDict(), None, EMPTY_ORIGINAL
-        self.colors = {"window": "#f4f4f6", "secondary": "#666", "divider": "#ddd", "accent": "#6c47ff"}
-        self.width_, self.tops, self.quiet = 1, [], False
+        self.viewport().setMouseTracking(True)
+        self.pages, self.cache, self.hit, self.message, self.busy = [], OrderedDict(), None, None, False
+        self.colors = tk.THEMES["light"]
+        self.width_, self.tops, self.quiet, self.over = 1, [], False, False
+        self.mark_alpha = self.MARK_ALPHA
+        self.fade = QVariantAnimation(self)
+        self.fade.setDuration(MARK_MS)
+        self.fade.setEasingCurve(ease_out())
+        self.fade.valueChanged.connect(lambda a: (setattr(self, "mark_alpha", a), self.viewport().update()))
+        self.spin = QVariantAnimation(self)
+        self.spin.setStartValue(0.0)
+        self.spin.setEndValue(360.0)
+        self.spin.setDuration(SPIN_MS)
+        self.spin.setLoopCount(-1)
+        self.spin.valueChanged.connect(lambda _: self.viewport().update())
         self.verticalScrollBar().setSingleStep(48)
         self.verticalScrollBar().valueChanged.connect(self._scrolled)
 
@@ -529,19 +758,31 @@ class PagesView(QAbstractScrollArea):
         self.colors = t
         self.viewport().update()
 
-    def clear(self, message=""):
-        self.pages, self.hit, self.message = [], None, message
+    def clear(self, message=None, busy=False):
+        """No pages: the drop zone (message None), a message, or a message with the working indicator (busy)."""
+        self.pages, self.hit = [], None
         self.cache.clear()
         self._relayout()
         self.verticalScrollBar().setValue(0)
+        self.set_message(message, busy)
+
+    def set_message(self, message, busy=False):
+        self.message, self.busy = message, busy
+        if busy and motion_of(self):
+            self.spin.start()
+        else:
+            self.spin.stop()
+        self.viewport().setCursor(Qt.PointingHandCursor if self.idle() else Qt.ArrowCursor)
         self.viewport().update()
 
-    def set_message(self, message):
-        self.message = message
-        self.viewport().update()
+    def idle(self):
+        return not self.pages and self.message is None
 
     def add_page(self, w, h, data):
         self.pages.append((w, h, data))
+        if len(self.pages) == 1:
+            self.set_message(None)
+            self.viewport().setCursor(Qt.ArrowCursor)
         self._relayout()
         self.viewport().update()
 
@@ -567,17 +808,20 @@ class PagesView(QAbstractScrollArea):
                 return i + 1, max(0.0, min(1.0, (top - self.tops[i]) / max(1, self._height(i))))
         return (1, 0.0) if self.pages else (0, 0.0)
 
-    def set_position(self, page, share=0.0):
-        """Scroll so that share of page is at the top, without telling moved."""
+    def set_position(self, page, share=0.0, smooth=False):
+        """Scroll so that share of page is at the top, without telling moved; smooth: glide there."""
         if not 1 <= page <= len(self.pages):
             return
+        y = self.tops[page - 1] + share * self._height(page - 1) - (tk.PAD if share == 0 else 0)
+        self._go(y, smooth)
+
+    def _go(self, y, smooth):
         self.quiet = True
-        y = self.tops[page - 1] + share * self._height(page - 1)
-        self.verticalScrollBar().setValue(round(y - (tk.PAD if share == 0 else 0)))
-        self.quiet = False
+        glide(self.verticalScrollBar(), y, smooth and motion_of(self), done=lambda: setattr(self, "quiet", False))
 
     def mark(self, page, boxes):
-        """Mark boxes [(x0, y0, x1, y1) as shares of the page] on page, and bring them into view if they aren't."""
+        """Mark boxes [(x0, y0, x1, y1) as shares of the page] on page: the mark fades in, and the view glides to it
+        if it isn't in sight."""
         self.hit = (page, boxes) if boxes and 1 <= page <= len(self.pages) else None
         if self.hit:
             h = self._height(page - 1)
@@ -585,9 +829,14 @@ class PagesView(QAbstractScrollArea):
             bottom = self.tops[page - 1] + max(b[3] for b in boxes) * h
             bar = self.verticalScrollBar()
             if top < bar.value() or bottom > bar.value() + self.viewport().height():
-                self.quiet = True
-                bar.setValue(round(top - self.viewport().height() / 3))
-                self.quiet = False
+                self._go(top - self.viewport().height() / 3, True)
+            self.fade.stop()
+            if motion_of(self):
+                self.fade.setStartValue(0)
+                self.fade.setEndValue(self.MARK_ALPHA)
+                self.fade.start()
+            else:
+                self.mark_alpha = self.MARK_ALPHA
         self.viewport().update()
 
     def _scaled(self, i):
@@ -604,14 +853,20 @@ class PagesView(QAbstractScrollArea):
             self.cache.popitem(last=False)
         return pix
 
+    def _zone(self):
+        return QRectF(self.viewport().rect()).adjusted(tk.GROUP, tk.GROUP, -tk.GROUP, -tk.GROUP)
+
     def paintEvent(self, e):
         c = self.colors
         p = QPainter(self.viewport())
-        p.fillRect(self.viewport().rect(), QColor(c["window"]))
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(self.viewport().rect(), QColor(c["base"]))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c["window"]))
+        p.drawRoundedRect(QRectF(self.viewport().rect()), tk.RADIUS_CONTROL, tk.RADIUS_CONTROL)      # the well
         if not self.pages:
-            p.setPen(QColor(c["secondary"]))
-            p.drawText(self.viewport().rect().adjusted(tk.PAD, tk.PAD, -tk.PAD, -tk.PAD),
-                       Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, self.message)
+            self._paint_empty(p, c)
+            p.end()
             return
         top, bottom = self.verticalScrollBar().value(), self.verticalScrollBar().value() + self.viewport().height()
         for i in range(len(self.pages)):
@@ -621,15 +876,63 @@ class PagesView(QAbstractScrollArea):
             rect = QRect(tk.PAD, y - top, self.width_, h)
             p.drawPixmap(rect.topLeft(), self._scaled(i))
             p.setPen(QPen(QColor(c["divider"]), tk.HAIR))
-            p.drawRect(rect.adjusted(0, 0, -1, -1))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(QRectF(rect).adjusted(-0.5, -0.5, 0.5, 0.5))
             if self.hit and self.hit[0] == i + 1:
                 path = QPainterPath()
                 for x0, y0, x1, y1 in self.hit[1]:
-                    path.addRect(QRectF(rect.x() + x0 * self.width_ - 2, rect.y() + y0 * h - 1,
-                                        (x1 - x0) * self.width_ + 4, (y1 - y0) * h + 2))
+                    path.addRoundedRect(QRectF(rect.x() + x0 * self.width_ - 2, rect.y() + y0 * h - 1,
+                                               (x1 - x0) * self.width_ + 4, (y1 - y0) * h + 2), 2, 2)
                 mark = QColor(c["accent"])
-                mark.setAlpha(70)
+                mark.setAlpha(int(self.mark_alpha))
                 p.fillPath(path.simplified(), mark)
+        p.end()
+
+    def _paint_empty(self, p, c):
+        zone = self._zone()
+        if self.idle():         # the drop zone: dashed, and a shade darker under the pointer
+            pen = QPen(QColor(c["text"] if self.over else c["control"]), tk.HAIR, Qt.DashLine)
+            pen.setDashPattern([4, 4])
+            p.setPen(pen)
+            p.setBrush(QColor(c["hover"]) if self.over else Qt.NoBrush)
+            p.drawRoundedRect(zone, tk.RADIUS_PANEL, tk.RADIUS_PANEL)
+            title, detail = "Drop a file here, or click to choose one", f"{FORMATS} · Ctrl+O\nIt is only read, never changed."
+        else:
+            title, detail = "", self.message
+        middle = zone.center().y()
+        if self.busy:
+            spinner = QRectF(zone.center().x() - 10, middle - 34, 20, 20)
+            pen = QPen(QColor(c["secondary"]), 2.5, Qt.SolidLine, Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawArc(spinner, int(-self.spin.currentValue() * 16) if self.spin.state() else 0, 270 * 16)
+        if title:
+            font = QFont(tk.FONT)
+            font.setPixelSize(tk.TEXT_HEADING)
+            font.setWeight(QFont.Weight(tk.WEIGHT_STRONG))
+            p.setFont(font)
+            p.setPen(QColor(c["text"]))
+            p.drawText(QRectF(zone.left() + tk.GROUP, middle - tk.PAD * 2, zone.width() - 2 * tk.GROUP, tk.PAD * 2 - tk.RELATED),
+                       Qt.AlignHCenter | Qt.AlignBottom | Qt.TextWordWrap, title)
+        font = QFont(tk.FONT)
+        font.setPixelSize(tk.TEXT_SECONDARY)
+        p.setFont(font)
+        p.setPen(QColor(c["secondary"]))
+        p.drawText(QRectF(zone.left() + tk.GROUP, middle, zone.width() - 2 * tk.GROUP, zone.bottom() - middle),
+                   Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, detail or "")
+
+    def viewportEvent(self, e):
+        kind = e.type()
+        if kind in (QEvent.Enter, QEvent.Leave, QEvent.MouseMove) and self.idle():
+            over = kind != QEvent.Leave and self._zone().contains(QPointF(e.position())) if kind == QEvent.MouseMove \
+                else kind == QEvent.Enter
+            if over != self.over:
+                self.over = over
+                self.viewport().update()
+        elif kind == QEvent.MouseButtonRelease and self.idle() and e.button() == Qt.LeftButton:
+            self.open_requested.emit()
+            return True
+        return super().viewportEvent(e)
 
     def resizeEvent(self, e):
         page, share = self.position()
@@ -658,6 +961,9 @@ class ElidedLabel(QLabel):
         self.setToolTip(text)
         self._elide()
 
+    def setText(self, text):
+        self.set_full(text)
+
     def _elide(self):
         super().setText(self.fontMetrics().elidedText(self.full, Qt.ElideMiddle, self.width()))
 
@@ -666,26 +972,55 @@ class ElidedLabel(QLabel):
         self._elide()
 
 
-def pane(caption, view, beside=(), right=(), rows=()):
-    """A pane: its caption row (the caption, widgets beside it, widgets at the right), more rows, then its view."""
+HEADER_HEIGHT = tk.PAD * 2 + tk.RELATED          # every card's header: its title, its status, its actions
+
+
+def card(title, body, status=None, right=(), rows=(), inset=0):
+    """One of the window's three areas, in its own box: a header (the title, a short status beside it, actions at the
+    right) of the same height in every card, a hairline, optional rows of controls, then the body. inset: space around
+    the body inside the box (the pages' well)."""
     frame = QFrame()
-    frame.setObjectName("pane")
+    frame.setObjectName("card")
     box = QVBoxLayout(frame)
-    box.setContentsMargins(0, tk.GROUP, 0, 0)
-    box.setSpacing(tk.RELATED)
-    top = QHBoxLayout()
+    box.setContentsMargins(tk.HAIR, 0, tk.HAIR, tk.HAIR)
+    box.setSpacing(0)
+    head = QWidget()
+    head.setObjectName("cardhead")
+    head.setFixedHeight(HEADER_HEIGHT)
+    top = QHBoxLayout(head)
+    top.setContentsMargins(tk.PAD - tk.HAIR, 0, tk.GROUP - tk.HAIR, 0)
     top.setSpacing(tk.RELATED)
-    top.addWidget(label(caption, "caption"))
-    for w in beside:
-        top.addSpacing(tk.RELATED)
-        top.addWidget(w)
-    top.addStretch()
+    name = label(title, "cardtitle")
+    top.addWidget(name)
+    if status is not None:
+        status.setObjectName("cardstatus")
+        top.addSpacing(tk.TIGHT)
+        top.addWidget(status, 1)
+    else:
+        top.addStretch(1)
     for w in right:
         top.addWidget(w)
-    for row in (top, *rows):
-        row.setContentsMargins(tk.PAD, 0, tk.PAD, 0)
-        box.addLayout(row)
-    box.addWidget(view, 1)
+    rule = QFrame()
+    rule.setObjectName("rule")
+    rule.setFixedHeight(tk.HAIR)
+    box.addWidget(head)
+    box.addWidget(rule)
+    if rows:
+        controls = QVBoxLayout()
+        controls.setContentsMargins(tk.PAD - tk.HAIR, tk.GROUP, tk.PAD - tk.HAIR, 0)
+        controls.setSpacing(tk.RELATED)
+        for row in rows:
+            (controls.addLayout if isinstance(row, (QHBoxLayout, QVBoxLayout)) else controls.addWidget)(row)
+        box.addLayout(controls)
+    if inset:
+        holder = QWidget()
+        holder.setObjectName("cardbody")
+        wrap = QVBoxLayout(holder)
+        wrap.setContentsMargins(inset, inset, inset, inset)
+        wrap.addWidget(body)
+        body = holder
+    box.addWidget(body, 1)
+    frame.title = name
     return frame
 
 
@@ -734,7 +1069,6 @@ class MainWindow(QMainWindow):
         self.page_job = None
         self.pages = {}                                             # {page: index(words)}
         self.unit_pos = {}                                          # {unit: (page, share of its height)}
-        self.has_original = True                                    # pasted text has none
         self.page_units = False                                     # the text's units are the original's pages
         self.ocr_boxes = []                                         # a photo's OCR lines: [(x0, y0, x1, y1, text)]
         self.page_words = {}                                        # {page: its words, as original.render sends them}
@@ -744,22 +1078,29 @@ class MainWindow(QMainWindow):
         self._synced = None                                         # the place the panes were last lined up at
         self._unit_marks = None
 
-        # header
-        self.open_button = QPushButton("Open document…")
-        self.open_button.clicked.connect(self.choose_file)
-        self.paste_button = QPushButton("Paste")
-        self.paste_button.setToolTip("Paste text or a picture from the clipboard (Ctrl+V). Nothing pasted is stored.")
-        self.paste_button.clicked.connect(lambda: self.paste())
+        # what is summarized: the open file (Document) or the Text tab's text, as the Original card shows
+        self.source_kind = None                                     # "file" | "text" | None
+        self.file_input = None                                      # the open file's (blocks, source, name, status)
+        self.text_loaded = None                                     # the text the source was made from
+        self.pages_status = ""                                      # the Original card's status for the file
+        self.quiet_switch = False
+
+        # top bar: the app, what is open, and the few things that are not about one card
         self.doc_label = ElidedLabel("docname")
+        self.open_button = QPushButton("Open file…")
+        self.open_button.setToolTip(f"Open a {FORMATS} file (Ctrl+O). It is only read, never changed.")
+        self.open_button.clicked.connect(self.choose_file)
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setToolTip("Stop the work in progress (Esc). What is shown stays.")
         self.cancel_button.clicked.connect(self.cancel_work)
         self.cancel_button.hide()
         self.settings_button = QPushButton("Settings")
-        self.settings_button.setToolTip("Appearance, text size and OCR (Ctrl+,)")
+        self.settings_button.setToolTip("Appearance, text size, OCR and the AI brief (Ctrl+,)")
         self.settings_button.clicked.connect(self.show_settings)
         self.help_button = QPushButton("Help")
         self.help_button.clicked.connect(self.show_help)
+        for b in (self.settings_button, self.help_button):
+            b.setObjectName("quiet")
         header = QHBoxLayout()
         header.setSpacing(tk.RELATED)
         header.addWidget(label("SummarEase", "brand"))
@@ -768,18 +1109,64 @@ class MainWindow(QMainWindow):
         header.addSpacing(tk.GROUP)
         header.addWidget(self.cancel_button)
         header.addWidget(self.open_button)
-        header.addWidget(self.paste_button)
         header.addWidget(self.settings_button)
         header.addWidget(self.help_button)
 
-        # Original pane
-        self.original_status = label("", "secondary")
+        # Original card: the document's pages, or text typed or pasted
+        self.original_status = ElidedLabel("cardstatus")
+        self.input_switch = Segmented("What to summarize")
+        self.input_switch.addItem("Document", "document")
+        self.input_switch.addItem("Text", "text")
+        self.input_switch.setToolTip("Summarize the open document, or text you type or paste")
+        self.input_switch.currentIndexChanged.connect(self._switch_input)
         self.original_view = PagesView()
         self.original_view.moved.connect(self._original_moved)
-        self.original_pane = pane("ORIGINAL", self.original_view, beside=[self.original_status])
+        self.original_view.open_requested.connect(self.choose_file)
+        self.editor = QPlainTextEdit()
+        self.editor.setObjectName("editor")
+        self.editor.setAccessibleName("Text to summarize")
+        self.editor.setPlaceholderText(TEXT_HINT)
+        self.editor.setFrameShape(QFrame.NoFrame)
+        self.editor.setAcceptDrops(False)           # a drop anywhere is the window's: it decides
+        self.editor.setTabChangesFocus(True)        # Tab moves on, as everywhere else in the window
+        self.editor.document().setDocumentMargin(tk.GROUP)
+        self.text_timer = QTimer(self, singleShot=True, interval=TEXT_MS)
+        self.text_timer.timeout.connect(self._text_settled)
+        self.editor.textChanged.connect(self._text_changed)
+        self.paste_button = QPushButton("Paste")
+        self.paste_button.setToolTip("Paste text from the clipboard (Ctrl+V). A copied picture or file is opened as a "
+                                     "document. Nothing pasted is stored.")
+        self.paste_button.clicked.connect(lambda: self.paste())
+        self.text_copy = QPushButton("Copy")
+        self.text_copy.setAccessibleName("Copy the text")
+        self.text_copy.clicked.connect(self.copy_text)
+        self.text_clear = QPushButton("Clear")
+        self.text_clear.setAccessibleName("Clear the text")
+        self.text_clear.setObjectName("quiet")
+        self.text_clear.clicked.connect(self.clear_text)
+        self.text_count = label("", "hint")
+        text_tools = QHBoxLayout()
+        text_tools.setContentsMargins(tk.GROUP - tk.RELATED, tk.RELATED, tk.GROUP - tk.RELATED, tk.GROUP - tk.RELATED)
+        text_tools.setSpacing(tk.RELATED)
+        for w in (self.paste_button, self.text_copy, self.text_clear):
+            text_tools.addWidget(w)
+        text_tools.addStretch()
+        text_tools.addWidget(self.text_count)
+        text_page = QWidget()
+        text_page.setObjectName("cardbody")
+        text_box = QVBoxLayout(text_page)
+        text_box.setContentsMargins(0, 0, 0, 0)
+        text_box.setSpacing(0)
+        text_box.addWidget(self.editor, 1)
+        text_box.addLayout(text_tools)
+        self.input_stack = QStackedWidget()
+        self.input_stack.addWidget(self.original_view)
+        self.input_stack.addWidget(text_page)
+        self.original_pane = card("Original", self.input_stack, self.original_status, right=[self.input_switch],
+                                  inset=tk.RELATED)
 
-        # Source pane: the extracted text
-        self.source_status = label("", "secondary")
+        # Extracted text card: the words read from the original (for checking; record C5)
+        self.source_status = ElidedLabel("cardstatus")
         self.source_view = ReadingView("Extracted text")
         self.source_view.anchorClicked.connect(lambda url: self.follow(url, "source"))
         self.source_view.verticalScrollBar().valueChanged.connect(self._source_moved)
@@ -787,8 +1174,8 @@ class MainWindow(QMainWindow):
         self.match_timer = QTimer(self, singleShot=True, interval=MATCH_MS)
         self.match_timer.timeout.connect(self.show_in_original)
         self.find_field = QLineEdit()
-        self.find_field.setPlaceholderText("Find in source")
-        self.find_field.setAccessibleName("Find in source")
+        self.find_field.setPlaceholderText("Find in the text")
+        self.find_field.setAccessibleName("Find in the extracted text")
         self.find_field.setClearButtonEnabled(True)
         self.find_field.returnPressed.connect(lambda: self.find_next())
         self.find_field.setAcceptDrops(False)       # a drop anywhere opens it; the window decides
@@ -820,18 +1207,15 @@ class MainWindow(QMainWindow):
         find_row.addWidget(self.find_prev)
         find_row.addWidget(self.find_after)
         find_row.addWidget(self.back_button)
-        self.source_pane = pane("EXTRACTED TEXT", self.source_view, beside=[self.source_status],
+        self.source_pane = card("Extracted text", self.source_view, self.source_status,
                                 right=[self.source_copy, self.source_export], rows=[find_row])
 
-        # Summary pane
-        self.level = ChoiceBox()
-        self.level.setAccessibleName("Detail level")
+        # Summary card: choose a level, read what it gives, Summarize; then the summary
+        self.level = Segmented("Detail level")
         for key in LEVELS:
             self.level.addItem(LEVEL_NAMES[key], key)
         self.level.setCurrentIndex(LEVELS.index(DEFAULT_LEVEL))
         self.level.currentIndexChanged.connect(self.refresh_summary_controls)
-        level_label = label("Detail level", "secondary")
-        level_label.setBuddy(self.level)
         self.summarize_button = QPushButton("Summarize")
         self.summarize_button.setObjectName("primary")
         self.summarize_button.clicked.connect(self.start_summary)
@@ -842,22 +1226,17 @@ class MainWindow(QMainWindow):
         self.export_button.setAccessibleName("Export the summary")
         self.export_button.clicked.connect(self.export_summary)
         self.hint = label("", "hint")
+        self.hint.setWordWrap(True)
         self.notice = label("", "notice")
         self.notice.setWordWrap(True)
         self.summary_view = ReadingView("Summary")
         self.summary_view.anchorClicked.connect(lambda url: self.follow(url, "summary"))
-        controls = QHBoxLayout()
-        controls.setSpacing(tk.RELATED)
-        controls.addWidget(level_label)
-        controls.addWidget(self.level)
-        controls.addWidget(self.summarize_button)
-        controls.addStretch()
-        texts = QVBoxLayout()
-        texts.setSpacing(tk.TIGHT)
-        texts.addWidget(self.hint)
-        texts.addWidget(self.notice)
-        self.summary_pane = pane("SUMMARY", self.summary_view, right=[self.copy_button, self.export_button],
-                                 rows=[controls, texts])
+        go = QHBoxLayout()
+        go.setSpacing(tk.GROUP)
+        go.addWidget(self.hint, 1)
+        go.addWidget(self.summarize_button, 0, Qt.AlignTop)
+        self.summary_pane = card("Summary", self.summary_view, right=[self.copy_button, self.export_button],
+                                 rows=[self.level, go, self.notice])
 
         # workspace: side by side, or tabs when narrow
         self.splitter = QSplitter(Qt.Horizontal)
@@ -882,11 +1261,11 @@ class MainWindow(QMainWindow):
         page.setLayout(column)
         self.setCentralWidget(page)
         self.overlay = DropOverlay(self)
-        order = (self.cancel_button, self.open_button, self.paste_button, self.settings_button, self.help_button,
-                 self.original_view, self.source_copy, self.source_export, self.find_field, self.find_prev,
-                 self.find_after,
-                 self.back_button, self.source_view, self.copy_button,
-                 self.export_button, self.level, self.summarize_button, self.summary_view)    # the screen's order
+        order = (self.cancel_button, self.open_button, self.settings_button, self.help_button,
+                 self.input_switch, self.original_view, self.editor, self.paste_button, self.text_copy,
+                 self.text_clear, self.source_copy, self.source_export, self.find_field, self.find_prev,
+                 self.find_after, self.back_button, self.source_view, self.copy_button, self.export_button,
+                 self.level, self.summarize_button, self.summary_view)    # the screen's order
         for a, b in zip(order, order[1:]):
             QWidget.setTabOrder(a, b)
 
@@ -911,39 +1290,38 @@ class MainWindow(QMainWindow):
             self._apply_zoom(zoom)
         self.refresh_summary_controls()
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not getattr(self, "_shown", False):      # the first focus on the work, not a ring around the first button
+            self._shown = True
+            QTimer.singleShot(0, self.original_view.setFocus)
+
     # -- layout and theme -----------------------------------------------------------------------------------------
     def _layout_panes(self, force=False):
-        """Original, Extracted text and Summary side by side, or as tabs on a narrow window. Pasted text has no
-        original, so it has two."""
+        """The three cards side by side, the Summary widest, or as tabs on a narrow window (the tabs name them)."""
         narrow = self.width() < tk.NARROW
         if narrow == self.narrow and not force:
             return
         self.narrow = narrow
-        for caption in self.findChildren(QLabel, "caption"):     # the tabs name the panes
-            caption.setVisible(not narrow)
-        panes = [(self.original_pane, "Original")] * self.has_original + [(self.source_pane, "Extracted text"),
-                                                                          (self.summary_pane, "Summary")]
+        panes = ((self.original_pane, "Original"), (self.source_pane, "Extracted text"), (self.summary_pane, "Summary"))
+        for p, _ in panes:
+            p.title.setVisible(not narrow)
         current = self.tabs.currentWidget()
         self.tabs.clear()
         if narrow:
             for p, name in panes:
                 self.tabs.addTab(p, name)
-            if current in [p for p, _ in panes]:
+            if current is not None:
                 self.tabs.setCurrentWidget(current)
             self.stack.setCurrentWidget(self.tabs)
         else:
-            for p in (self.original_pane, self.source_pane, self.summary_pane):    # always all three, in order
+            for p, _ in panes:
                 self.splitter.addWidget(p)
                 p.show()
-            if self.has_original:
-                shares = tk.THREE_SHARES
-            else:
-                shares = (0, 1 - tk.SUMMARY_SHARE, tk.SUMMARY_SHARE)
             # once the splitter has its new width: sized now, the shares would be squeezed by the old one
-            QTimer.singleShot(0, lambda: self.splitter.setSizes([int(self.splitter.width() * s) for s in shares]))
+            QTimer.singleShot(0, lambda: self.splitter.setSizes([int(self.splitter.width() * s)
+                                                                 for s in tk.THREE_SHARES]))
             self.stack.setCurrentWidget(self.splitter)
-        if not self.has_original:
-            self.original_pane.hide()
 
     def apply_theme(self, name=None):
         """Use "light", "dark" or (None) Windows' setting: the style sheet, the palette and both texts are rebuilt,
@@ -955,7 +1333,8 @@ class MainWindow(QMainWindow):
         t = tk.THEMES[name]
         QApplication.setPalette(qt_palette(t))
         self.setStyleSheet(style_sheet(t))
-        self.original_view.set_colors(t)
+        for w in (self.original_view, self.input_switch, self.level):
+            w.set_colors(t)
         self.render_source(keep_scroll=True)
         self.render_summary(keep_scroll=True)
         self.overlay.update()
@@ -1095,22 +1474,34 @@ class MainWindow(QMainWindow):
         self._start_read(Job(read, str(path)), path.name, ("file", str(path)))
 
     def _start_read(self, job, name, original):
-        """original: where the Original pane's pages come from once the text is read: ("file", path) or ("bytes",
-        data)."""
+        """original: where the Original card's pages come from once the text is read: ("file", path) or ("bytes",
+        data). The card shows the document side at once, working until the pages come."""
         if self.read_job:
             self.read_job.cancel()
         self.read_job, self.reading, self.reading_original = job, name, original
+        self.show_input("document")
+        if not self.original_view.pages:
+            self.original_view.clear("Reading the file…", busy=True)
         self.source_status.setText("Reading…")
         self.refresh_buttons()
         self.timer.start()
 
     def paste(self):
-        """Ctrl+V and Paste: what the clipboard holds (take)."""
-        self.take(QGuiApplication.clipboard().mimeData())
+        """Ctrl+V (outside a text box) and the Paste button: copied text goes into the Text tab, at its cursor; a
+        copied file or picture is opened as a document (take). Nothing pasted is stored."""
+        mime = QGuiApplication.clipboard().mimeData()
+        has_file = mime.hasUrls() and any(u.isLocalFile() for u in mime.urls())
+        if not has_file and mime.hasText() and mime.text().strip():
+            self.show_input("text")
+            self.editor.setFocus()
+            self.editor.insertPlainText(mime.text())
+            self._text_settled()            # now, not after a pause
+        else:
+            self.take(mime)
 
     def take(self, mime, dropped=False):
-        """A file opens (the first, if several); text is shown; a picture is read by OCR. Copied text wins over a
-        picture: word processors put a picture of the selection on the clipboard too. Nothing pasted is stored."""
+        """A file opens (the first, if several); text goes into the Text tab; a picture is read by OCR. Copied text
+        wins over a picture: word processors put a picture of the selection on the clipboard too."""
         files = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()] if mime.hasUrls() else []
         if files:
             self.open_file(files[0])
@@ -1138,7 +1529,8 @@ class MainWindow(QMainWindow):
         log.info("pasted picture: %d x %d", image.width(), image.height())
 
     def paste_text(self, text=None):
-        """Show pasted text (the clipboard's, unless given). It is kept in memory only, never written anywhere."""
+        """Text (the clipboard's, unless given) replaces the Text tab's and becomes what is summarized. It is kept in
+        memory only, never written anywhere."""
         text = QGuiApplication.clipboard().text() if text is None else text
         if not text.strip():
             self.source_status.setText("The clipboard has no text to paste.")
@@ -1146,15 +1538,94 @@ class MainWindow(QMainWindow):
         if self.read_job:
             self.read_job.cancel()
             self.read_job = None
-        blocks = from_text(text)
-        self.set_source(blocks, source_from_text(blocks), "Pasted text (not stored)",
-                        f"{len(blocks)} paragraph{'s' * (len(blocks) != 1)}", None)
-        log.info("pasted text shown: %d words", len(text.split()))
+        self.show_input("text")
+        self.editor.blockSignals(True)
+        self.editor.setPlainText(text)
+        self.editor.blockSignals(False)
+        self._text_changed()
+        self._text_settled()
 
-    def set_source(self, blocks, source, name, status, original, sha256=None, record=None):
-        """A new document: the extracted text shows it, its pages start to be drawn in the Original pane (original:
-        as in _start_read; None for pasted text, which has none), the AI starts reading it, and the summary of the
-        last one goes (it is not this one's)."""
+    # -- Document or Text -----------------------------------------------------------------------------------------
+    def show_input(self, mode):
+        """Turn the Original card to the document or the text, without changing what is summarized."""
+        i = self.input_switch.findData(mode)
+        if i != self.input_switch.currentIndex():
+            self.quiet_switch = True
+            self.input_switch.setCurrentIndex(i)
+            self.quiet_switch = False
+
+    def _switch_input(self, i):
+        """The card shows the other side (a short crossfade). Chosen by the person, it is also what is summarized:
+        the open file, or the text; the other panes follow."""
+        self.input_stack.setCurrentIndex(i)
+        if self.motion:
+            fade_in(self.input_stack.currentWidget(), SWITCH_MS)
+        self._refresh_original_status()
+        if self.quiet_switch:
+            return
+        if self.input_switch.currentData() == "text":
+            self.text_timer.stop()
+            self._load_text()
+            self.editor.setFocus()
+        elif self.source_kind != "file":
+            if self.file_input:
+                self.set_source(*self.file_input)
+            else:
+                self._clear_source()
+
+    def _text_changed(self):
+        n = len(self.editor.toPlainText().split())
+        self.text_count.setText(f"{n} word{'s' * (n != 1)}" if n else "")
+        self.text_copy.setEnabled(bool(n))
+        self.text_clear.setEnabled(bool(self.editor.toPlainText()))
+        self.text_timer.start()
+        self.summarize_button.setEnabled(self.summary_state != "working" and
+                                         (bool(n) if self._text_side() else self.source is not None))
+
+    def _text_settled(self):
+        """Typing paused (or text was pasted): the text becomes what is summarized, if the Text side is shown."""
+        self.text_timer.stop()
+        if self._text_side():
+            self._load_text()
+
+    def _text_side(self):
+        return self.input_switch.currentData() == "text"
+
+    def _load_text(self):
+        text = self.editor.toPlainText()
+        if self.source_kind == "text" and text == self.text_loaded:
+            return
+        if not text.strip():
+            self._clear_source()
+            return
+        blocks = from_text(text)
+        self.text_loaded = text
+        self.set_source(blocks, source_from_text(blocks), PASTED_TEXT,
+                        f"{len(blocks)} paragraph{'s' * (len(blocks) != 1)}", kind="text")
+        log.info("text shown: %d words", len(text.split()))
+
+    def _clear_source(self):
+        """Nothing to summarize (the Text side is empty, or no file is open on the Document side)."""
+        self.set_source([], None, None, "", kind=None)
+
+    def copy_text(self):
+        cursor = self.editor.textCursor()
+        QGuiApplication.clipboard().setText(cursor.selectedText().replace("\u2029", "\n") if cursor.hasSelection()
+                                            else self.editor.toPlainText())
+        self.text_count.setText("Copied.")
+
+    def clear_text(self):
+        self.editor.clear()
+        self.editor.setFocus()
+        self._text_settled()
+
+    def _refresh_original_status(self):
+        self.original_status.setText("Not stored" if self._text_side() else self.pages_status)
+
+    def set_source(self, blocks, source, name, status, original=None, sha256=None, record=None, kind="file"):
+        """What is summarized changes: the extracted text shows it, a file's pages start to be drawn in the Original
+        card (original: as in _start_read; None keeps the pages there), the AI starts reading it, and the summary of
+        the last one goes (it is not this one's). kind: "file", "text", or None for nothing."""
         if self.sum_job:
             self.sum_job.cancel()
             self.sum_job = None
@@ -1162,42 +1633,44 @@ class MainWindow(QMainWindow):
         self.doc_id += 1
         self.brief_lines = self.brief_rid = None
         self.brief_open, self.brief_problem = False, ""
-        self.blocks, self.source, self.name = blocks, source, name
+        self.blocks, self.source, self.name, self.source_kind = blocks, source, name, kind
         self.summary, self.summary_state = None, "idle"
         self.details = {"source": False, "summary": False}
-        self._start_original(original, sha256, record)
+        if kind == "file":
+            self.file_input = (blocks, source, name, status)
+        if original is not None:
+            self._start_original(original, sha256, record)
         self._prepare_brief()
-        self.doc_label.set_full(name)
-        self.setWindowTitle(f"{name} - SummarEase")
+        self.doc_label.set_full(name or "")
+        self.setWindowTitle(f"{name} - SummarEase" if name else "SummarEase")
         self.source_info = status
         self.source_status.setText(status)
         self.back_button.hide()
         self.render_source()
         self.render_summary()
         self.refresh_summary_controls()
-        if self.motion:
+        if self.motion and blocks:
             fade_in(self.source_view, CONTENT_MS)
+
+    def _matching(self):
+        """The extracted text is the open file's, whose pages the Original card holds: places can be matched."""
+        return self.source_kind == "file" and bool(self.pages)
 
     # -- the original ---------------------------------------------------------------------------------------------
     def _start_original(self, original, sha256, record):
-        """Draw the new document's pages in a worker (Word, PowerPoint and ODT through Office). Pasted text: no pane."""
+        """Draw the new document's pages in a worker (Word, PowerPoint and ODT through Office)."""
         if self.page_job:
             self.page_job.cancel()
             self.page_job = None
         self.pages, self.page_words, self.unit_pos, self._unit_marks, self._synced = {}, {}, {}, None, None
         self.page_units = bool(record) and record.unit in ("page", "slide")
         self.ocr_boxes = _ocr_boxes(record) if record and record.format == "photo" else []
-        had = self.has_original
-        self.has_original = original is not None
-        if had != self.has_original:
-            self._layout_panes(force=True)
-        if original is None:
-            self.original_view.clear()
-            return
         kind, value = original
         office = kind == "file" and Path(value).suffix.lower() in OFFICE
-        self.original_view.clear("Asking Microsoft Office to draw the pages…" if office else "Drawing the pages…")
-        self.original_status.setText("")
+        self.original_view.clear("Asking Microsoft Office to draw the pages…" if office else "Drawing the pages…",
+                                 busy=True)
+        self.pages_status = ""
+        self._refresh_original_status()
         self.page_job = (Job(render_file, value, sha256, time_limit=ORIGINAL_LIMIT) if kind == "file"
                          else Job(render_bytes, value, time_limit=ORIGINAL_LIMIT))
         self.page_office = office
@@ -1210,19 +1683,23 @@ class MainWindow(QMainWindow):
         self.pages[n] = index(words)
         self.page_words[n] = words
         self.original_view.add_page(w, h, data)
-        self.original_status.setText(f"{n} page{'s' * (n != 1)}…")
+        if n == 1 and self.motion:
+            fade_in(self.original_view, CONTENT_MS)
+        self.pages_status = f"{n} page{'s' * (n != 1)}…"
+        self._refresh_original_status()
 
     def _pages_done(self, outcome):
         state, value = outcome
         if state == "ok":
             by = " · drawn by Microsoft Office from a temporary copy" if self.page_office else ""
-            self.original_status.setText(f"{value} page{'s' * (value != 1)}{by}")
+            self.pages_status = f"{value} page{'s' * (value != 1)}{by}"
             self._map_units()
             log.info("original drawn: %d pages", value)
         else:
-            self.original_status.setText("")
+            self.pages_status = ""
             self.original_view.set_message(f"The pages can't be shown: {value}. The extracted text is beside it.")
             log.info("original not drawn: %s", value)
+        self._refresh_original_status()
 
     def _map_units(self):
         """Where each unit of the extracted text starts on the original: a page that is the unit itself (PDF pages,
@@ -1255,7 +1732,7 @@ class MainWindow(QMainWindow):
     def show_in_original(self):
         """Mark on the original what is selected in the extracted text, or the paragraph clicked: on the page of
         its unit, or the nearest page that has it."""
-        if not self.pages:
+        if not self._matching():
             return False
         cursor = self.source_view.textCursor()
         text = cursor.selectedText() or cursor.block().text()
@@ -1275,7 +1752,7 @@ class MainWindow(QMainWindow):
 
     def _source_moved(self):
         """The extracted text was scrolled: the original follows, to where the unit at its top starts."""
-        if self.syncing or not self.unit_pos or not self.has_original:
+        if self.syncing or not self.unit_pos or not self._matching():
             return
         unit = self.unit_at(self.source_view.cursorForPosition(QPoint(tk.PAD, tk.PAD)).position())
         pos = self.unit_pos.get(unit)
@@ -1285,7 +1762,7 @@ class MainWindow(QMainWindow):
 
     def _original_moved(self):
         """The original was scrolled: the extracted text follows, to the unit at the original's top."""
-        if not self.unit_pos:
+        if not self.unit_pos or not self._matching():
             return
         here = self.original_view.position()
         unit = max((u for u, pos in self.unit_pos.items() if pos <= here), key=lambda u: self.unit_pos[u],
@@ -1322,7 +1799,8 @@ class MainWindow(QMainWindow):
         level only changes this: it never starts work and never clears the summary shown."""
         level = self.chosen_level()
         self.hint.setText(LEVEL_HINTS[level])
-        self.summarize_button.setEnabled(self.source is not None and self.summary_state != "working")
+        ready = bool(self.editor.toPlainText().strip()) if self._text_side() else self.source is not None
+        self.summarize_button.setEnabled(ready and self.summary_state != "working")
         self.refresh_buttons()
         state = self.summary_state
         if state == "working":
@@ -1355,6 +1833,8 @@ class MainWindow(QMainWindow):
         self.notice.style().polish(self.notice)
 
     def start_summary(self):
+        if self._text_side():
+            self._text_settled()            # what was typed a moment ago is summarized, not what was there before
         if not self.source or self.summary_state == "working":
             return
         self.working_level = self.chosen_level()
@@ -1550,7 +2030,7 @@ class MainWindow(QMainWindow):
         if self.narrow:
             self.tabs.setCurrentWidget(self.summary_pane)
         if self.return_to is not None:
-            self.summary_view.verticalScrollBar().setValue(self.return_to)
+            glide(self.summary_view.verticalScrollBar(), self.return_to, self.motion)
         self.summary_view.setFocus()
         self.back_button.hide()
 
@@ -1575,16 +2055,27 @@ class MainWindow(QMainWindow):
             self.back_button.show()
         lines = (self.summary.lines + self.summary.brief_lines) if self.summary else []
         line = next((l for l in lines if f"#l{l.id}" == anchor), None)
+        unit = line.unit if line else int(anchor[2:]) if anchor[2:].isdigit() else None
         if line:
-            if self.show_line(line):
-                self.show_in_original()
-            elif line.unit in self.unit_pos:
-                self.original_view.set_position(*self.unit_pos[line.unit])
-        elif anchor.startswith("#u"):
-            self.source_view.scrollToAnchor(anchor[1:])
-            unit = anchor[2:]
-            if unit.isdigit() and int(unit) in self.unit_pos:
-                self.original_view.set_position(*self.unit_pos[int(unit)])
+            found = self._glide_source(lambda: self.show_line(line))
+            if found and self.show_in_original():
+                return
+        else:
+            self._glide_source(lambda: self.source_view.scrollToAnchor(anchor[1:]))
+        if self._matching() and unit in self.unit_pos:
+            self.original_view.set_position(*self.unit_pos[unit], smooth=True)
+
+    def _glide_source(self, move):
+        """Run move (which scrolls the extracted text to a place), then make that jump a glide, so the eye follows
+        it. The original doesn't follow the glide: it is taken to the place itself."""
+        bar = self.source_view.verticalScrollBar()
+        before = bar.value()
+        self.syncing = True
+        result = move()
+        after = bar.value()
+        bar.setValue(before)
+        glide(bar, after, self.motion, done=lambda: setattr(self, "syncing", False))
+        return result
 
     # -- workers --------------------------------------------------------------------------------------------------
     def _poll(self):

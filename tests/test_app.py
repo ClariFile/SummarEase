@@ -1,5 +1,6 @@
 """The window: it opens offline; shows a document's words as the reader gave them; leaves the original unchanged;
-stores nothing pasted; logs no document text or file name; lays out Source and Summary side by side or as tabs;
+stores nothing pasted; logs no document text or file name; lays out the Original, the extracted text and the
+Summary side by side or as tabs;
 and runs the summary only when asked, keeping the last one until the next is ready."""
 import hashlib
 import logging
@@ -143,19 +144,40 @@ def test_a_link_in_the_summary_scrolls_the_source_there(window, tmp_path):
     assert window.tabs.currentWidget() is window.source_pane
 
 
-def test_wide_windows_show_both_panes_narrow_windows_use_tabs(window):
-    window.resize(1400, 800)
+def test_wide_windows_show_three_panes_narrow_windows_use_tabs_pasted_text_has_no_original(window, tmp_path):
+    window.resize(2000, 800)      # offscreen fonts are larger than on screen
     QApplication.processEvents()
-    assert window.stack.currentWidget() is window.splitter and window.splitter.count() == 2
-    source, summary = window.splitter.sizes()
-    assert summary > source                                             # Summary slightly wider
+    assert window.stack.currentWidget() is window.splitter and window.original_pane.isVisible()
+    original, source, summary = window.splitter.sizes()
+    assert summary > original > source > 0                              # Summary widest
     window.resize(800, 800)
     QApplication.processEvents()
-    assert window.stack.currentWidget() is window.tabs and window.tabs.count() == 2
-    assert [window.tabs.tabText(i) for i in range(2)] == ["Source", "Summary"]
-    window.resize(1400, 800)
+    assert window.stack.currentWidget() is window.tabs
+    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Original", "Extracted text", "Summary"]
+    window.paste_text("Invented words, pasted.")                        # no original: two tabs
+    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Extracted text", "Summary"]
+    window.resize(2000, 800)      # offscreen fonts are larger than on screen
     QApplication.processEvents()
-    assert window.splitter.count() == 2 and window.tabs.count() == 0
+    assert window.tabs.count() == 0 and not window.original_pane.isVisible()
+    assert window.splitter.sizes()[0] == 0 and window.source_pane.isVisible() and window.summary_pane.isVisible()
+    read_in(window, make_text_pdf(tmp_path / "t.pdf", pages=1))         # a file again: three
+    assert window.original_pane.isVisible()
+
+
+def test_the_original_is_drawn_and_a_summary_line_is_marked_on_its_page(window, tmp_path):
+    window.resize(1400, 700)
+    pdf = make_text_pdf(tmp_path / "t.pdf", pages=4)
+    before = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    read_in(window, pdf)
+    wait(lambda: window.page_job is None)
+    assert sorted(window.pages) == [1, 2, 3, 4] and window.original_status.text().startswith("4 pages")
+    assert window.unit_pos == {n: (n, 0.0) for n in (1, 2, 3, 4)}       # a PDF's units are its pages
+    summarize_in(window, "detailed")
+    last = window.summary.lines[-1]
+    window.follow(QUrl(f"#l{last.id}"), "summary")
+    page, boxes = window.original_view.hit
+    assert page == last.unit and boxes                                  # its words, marked on its own page
+    assert hashlib.sha256(pdf.read_bytes()).hexdigest() == before and sorted(tmp_path.iterdir()) == [pdf]
 
 
 def test_text_lines_stop_at_a_reading_width_while_the_pane_fills_the_window(window, tmp_path):
@@ -203,6 +225,8 @@ def test_copy_and_export_the_shown_summary(window, tmp_path):
 
 
 def test_the_tab_order_follows_the_screen(window):
+    window.resize(2000, 800)                                            # side by side
+    QApplication.processEvents()
     window.paste_text("Invented words.")
     window.find_field.setText("words")
     order, w = [], window.open_button

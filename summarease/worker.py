@@ -70,8 +70,9 @@ def call(conn, fn, *args):
 
 
 class Job:
-    """target(conn, *args) in its own process; the target sends ("ok", result) or ("failed", reason). poll() returns
-    None while it runs, then that pair once, or ("failed", reason) for a crash or a timeout."""
+    """target(conn, *args) in its own process; the target sends ("ok", result) or ("failed", reason), and may send
+    progress before it (any other first item, such as ("page", ...)). poll() returns None while nothing new has come,
+    each progress message as it comes, then the final pair once, or ("failed", reason) for a crash or a timeout."""
 
     def __init__(self, target, *args, time_limit=TIME_LIMIT):
         ctx = mp.get_context("spawn")
@@ -91,7 +92,8 @@ class Job:
         try:
             if self._conn.poll():
                 res = self._conn.recv()
-                self._finish()
+                if res[0] in ("ok", "failed"):
+                    self._finish()
                 return res
         except (EOFError, OSError):     # the process ended without sending a result (a broken pipe on Windows)
             self._finish()

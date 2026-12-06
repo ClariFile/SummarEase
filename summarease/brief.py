@@ -1,15 +1,20 @@
-"""An AI brief: the extractive summary rewritten into flowing prose, offline, by a small local model (Phi-3.5-mini
-on ONNX Runtime). Record 1.0 (P3 confirmed): the model only rewrites the summary's own lines, never adds content.
-It is grounded on those lines and told not to invent facts, numbers, names or dates; the lines stay on screen with
-their page and section links so every claim can be checked. The brief is marked as AI-written (C8-style disclosure).
+"""An AI brief: the document's own lines rewritten into flowing prose, offline, by a small local model (Phi-3.5-mini
+on ONNX Runtime, records 1.0 and 1.1, C16). It is written from the Detailed summary's lines (brief_source), whatever
+level is chosen; the level only sets its length. It is told to add nothing that is not in those lines, which stay one
+click away under it, with their references. It is marked as AI-written.
 
-Like the picture-OCR models, the model is fetched once at setup into MODELS (python -m tools.fetch_llm_model) and
-given to the engine by path, so normal use never downloads (C2). Each file's bytes are checked against a known
-SHA-256 (DIGESTS) before use: a tampered or swapped model is refused and the summary is shown as its lines only, with
-no brief. The model is public (MIT); the check is for integrity, not secrecy. No document text is ever logged.
+The model lives in its own process (Engine), started when a document opens: the model's files are checked against a
+known SHA-256 once, it is loaded once, and it reads the document's lines in the background, so pressing Summarize
+only adds a one-line instruction before the words start to come. Words are sent as they are written. A brief has a
+time limit; past it, or on a crash, the process is stopped and started again next time. Like the picture-OCR models,
+the model is fetched once at setup (python -m tools.fetch_llm_model) and given to the engine by path, so normal use
+never downloads (C2). A tampered or swapped model is refused and summaries are shown as lines only. The model is
+public (MIT): the check is for integrity, not secrecy. No document text is ever logged.
 """
 import hashlib
 import logging
+import multiprocessing as mp
+import time
 from functools import cache
 from pathlib import Path
 
@@ -35,13 +40,19 @@ DIGESTS = {
         "a12badd3fb56adb29bc7cfe03cf6fa7e3e19dd3d7602b85ce6ed63d424f5f222",
 }
 FILES = tuple(DIGESTS)
-MAX_NEW_TOKENS = 400    # caps generation time whatever the level; the input is already budget-limited (C12)
-
 SYSTEM = ("You are a careful summarizer. Rewrite the given points into a brief in your own words and sentences. "
           "Use ONLY the information in the points: do not add facts, numbers, names, dates or conclusions that are "
           "not there. Do not mention 'the document', 'the points' or 'the text'. Plain, clear English.")
 LENGTH = {"brief": "one or two sentences", "key": "a short paragraph of 3 to 4 sentences",
-          "detailed": "a few short paragraphs", "comprehensive": "a thorough summary of several paragraphs"}
+          "detailed": "a few short paragraphs, one per section", "comprehensive": "a thorough summary of several "
+          "paragraphs that covers every section"}
+MAX_NEW = {"brief": 100, "key": 220, "detailed": 420, "comprehensive": 640}   # tokens written, at most, per level
+SUFFIX_ROOM = 64        # tokens for the level's instruction after the document's lines
+CHUNK = 64              # the lines are read in chunks, so a new document can interrupt the reading
+PREPARE_LIMIT = 180     # seconds to check and load the model and read a document's lines
+WRITE_LIMIT = 240       # seconds from Summarize to the brief's last word (it may wait for the reading first)
+TIMED_OUT = "it took longer than the time limit"
+STOPPED = "the AI process stopped unexpectedly"
 
 
 def _ok(name):
@@ -61,8 +72,14 @@ def _ok(name):
 
 @cache
 def available():
-    """Every model file is present and intact. Cached: the files do not change during a run (clear it after a fetch)."""
+    """Every model file is present and intact (about 7 s for 2.6 GB: done once, in the model's process). Cached: the
+    files do not change during a run (clear it after a fetch)."""
     return all(_ok(name) for name in FILES)
+
+
+def installed():
+    """Every model file is present: a quick look for the window (the full check runs in the model's process)."""
+    return all((MODELS / name).is_file() for name in FILES)
 
 
 @cache
@@ -73,48 +90,168 @@ def engine():
     return model, og.Tokenizer(model)
 
 
-def prompt_for(summary):
-    """The grounded prompt: the summary's lines as points, with the instruction to rewrite only them and invent
-    nothing. The lines are the document's words; this string is never logged."""
-    points = "\n".join(f"- {l.text}" for l in summary.lines)
-    return (f"<|system|>\n{SYSTEM}<|end|>\n<|user|>\nPoints:\n{points}\n\n"
-            f"Write {LENGTH.get(summary.level, LENGTH['key'])} that captures these points.<|end|>\n<|assistant|>\n")
+def prefix_for(lines):
+    """The model's instructions and the document's lines: read once per document. Headings mark sections. These are
+    the document's words: never logged."""
+    points = "\n".join(f"Section: {l.text}" if l.kind == "heading" else f"- {l.text}" for l in lines)
+    return f"<|system|>\n{SYSTEM}<|end|>\n<|user|>\nPoints:\n{points}\n\n"
 
 
-def _run(model, tok, prompt):
+def suffix_for(level):
+    """The level's instruction: all that is read when Summarize is pressed."""
+    return f"Write {LENGTH.get(level, LENGTH['key'])} that captures these points.<|end|>\n<|assistant|>\n"
+
+
+def serve(conn):
+    """The model's process. Messages in: ("prepare", doc, source), ("write", request, doc, level), ("cancel",),
+    ("stop",). Out: ("lines", doc, lines), ("prepared", doc), ("chunk", request, text), ("done", request),
+    ("failed", request, reason), ("missing",). A new document stops the reading or writing in progress; a write or a
+    cancel waits for the reading of its document to finish."""
     import onnxruntime_genai as og
 
-    ids = tok.encode(prompt)
-    params = og.GeneratorParams(model)
-    params.set_search_options(max_length=len(ids) + MAX_NEW_TOKENS, temperature=0.2, do_sample=True)
-    gen = og.Generator(model, params)
-    gen.append_tokens(ids)
-    stream = tok.create_stream()
-    out = []
-    while not gen.is_done():
-        gen.generate_next_token()
-        out.append(stream.decode(gen.get_next_tokens()[0]))
-    return "".join(out).strip()
+    from .summarize import brief_source
 
+    model = tok = gen = None
+    doc, size = None, 0
+    queued = []
 
-def write(summary):
-    """The summary's lines rewritten into prose, or "" when the model is missing/intact-check fails or there is
-    nothing to rewrite. Grounded on the lines only; never logs the brief or the lines (document text)."""
-    if not available() or not summary.lines:
-        return ""
-    model, tok = engine()
-    return _run(model, tok, prompt_for(summary))
+    def interrupted(by):
+        """A message of a kind in `by` has arrived (it is kept for after); others wait their turn."""
+        while conn.poll():
+            queued.append(conn.recv())
+        return any(m[0] in by for m in queued)
 
-
-def summarize_with_brief(src, level, on):
-    """Worker target: the extractive summary (summarize), plus an AI brief when `on` and the model is available. A
-    brief failure never loses the summary: the lines are always returned."""
-    from .summarize import summarize
-
-    s = summarize(src, level)
-    if on:
+    while True:
+        msg = queued.pop(0) if queued else conn.recv()
+        kind = msg[0]
+        if kind == "stop":
+            return
+        if kind == "cancel":
+            continue
         try:
-            s.brief_text = write(s)
+            if model is None:
+                if not available():
+                    conn.send(("missing",))
+                    continue
+                model, tok = engine()
+            if kind == "prepare":
+                _, doc_id, src = msg
+                gen, doc = None, None
+                lines = brief_source(src)
+                conn.send(("lines", doc_id, lines))
+                ids = tok.encode(prefix_for(lines)) if lines else []
+                params = og.GeneratorParams(model)
+                params.set_search_options(max_length=len(ids) + SUFFIX_ROOM + max(MAX_NEW.values()), do_sample=False)
+                g = og.Generator(model, params)
+                for i in range(0, len(ids), CHUNK):
+                    g.append_tokens(ids[i:i + CHUNK])
+                    if interrupted(("prepare", "stop")):
+                        break
+                else:
+                    gen, doc, size = g, doc_id, len(ids)
+                    conn.send(("prepared", doc_id))
+            elif kind == "write":
+                _, rid, doc_id, level = msg
+                if doc != doc_id or gen is None or not size:
+                    conn.send(("failed", rid, "the document's lines aren't ready"))
+                    continue
+                gen.rewind_to(size)
+                gen.append_tokens(tok.encode(suffix_for(level)))
+                stream, n = tok.create_stream(), 0
+                while not gen.is_done() and n < MAX_NEW.get(level, MAX_NEW["key"]):
+                    gen.generate_next_token()
+                    n += 1
+                    piece = stream.decode(gen.get_next_tokens()[0])
+                    if piece:
+                        conn.send(("chunk", rid, piece))
+                    if interrupted(("prepare", "write", "cancel", "stop")):
+                        break
+                conn.send(("done", rid))
         except Exception as e:      # the reason is the error's type only: no document text
             log.info("AI brief failed: %s", type(e).__name__)
-    return s
+            gen, doc = None, None
+            conn.send(("failed", msg[1] if kind == "write" else None, f"error in the AI ({type(e).__name__})"))
+
+
+class Engine:
+    """The window's handle on the model's process (serve). prepare() when a document opens; write() on Summarize;
+    poll() from the window's timer returns what came back since. Bounded: a reading or a brief past its time limit, or
+    a process that dies, is reported and the process is stopped; the next prepare() starts a new one."""
+
+    def __init__(self, target=serve):
+        self.target = target
+        self.proc = self.conn = None
+        self.rid = 0
+        self.reading = None     # (doc, deadline) while the lines are read
+        self.writing = None     # (request, deadline) while a brief is written
+
+    @property
+    def active(self):
+        return bool(self.reading or self.writing)
+
+    def _send(self, msg):
+        if self.proc is None:
+            ctx = mp.get_context("spawn")
+            self.conn, child = ctx.Pipe()
+            self.proc = ctx.Process(target=self.target, args=(child,), daemon=True)
+            self.proc.start()
+            child.close()
+        self.conn.send(msg)
+
+    def prepare(self, doc, src):
+        self._send(("prepare", doc, src))
+        self.reading = (doc, time.monotonic() + PREPARE_LIMIT)
+        self.writing = None
+
+    def write(self, doc, level):
+        self.rid += 1
+        self._send(("write", self.rid, doc, level))
+        self.writing = (self.rid, time.monotonic() + WRITE_LIMIT)
+        return self.rid
+
+    def cancel(self):
+        if self.writing and self.proc is not None:
+            self.conn.send(("cancel",))
+        self.writing = None
+
+    def poll(self):
+        out = []
+        if self.proc is None:
+            return out
+        try:
+            while self.conn.poll():
+                msg = self.conn.recv()
+                out.append(msg)
+                if msg[0] in ("prepared", "missing") or (msg[0] == "failed" and msg[1] is None):
+                    self.reading = None
+                if msg[0] in ("done", "failed") and self.writing and msg[1] == self.writing[0]:
+                    self.writing = None
+                if msg[0] == "missing":
+                    self.close()
+                    return out
+        except (EOFError, OSError):
+            return out + self._lost(STOPPED)
+        now = time.monotonic()
+        if any(job and now > job[1] for job in (self.reading, self.writing)):
+            return out + self._lost(TIMED_OUT)
+        return out
+
+    def _lost(self, reason):
+        """The process is stopped: what it was doing is reported failed."""
+        out = [("failed", self.writing[0] if self.writing else None, reason)]
+        self.close()
+        return out
+
+    def close(self):
+        if self.proc is not None:
+            try:
+                self.conn.send(("stop",))
+            except (OSError, ValueError):
+                pass
+            self.proc.join(1)
+            if self.proc.is_alive():
+                self.proc.kill()
+                self.proc.join(1)
+            self.conn.close()
+        self.proc = self.conn = None
+        self.reading = self.writing = None

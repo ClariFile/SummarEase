@@ -8,9 +8,10 @@ from .readable import DETAILS, LIST_MARK
 from .summarize import LEVEL_NAMES
 
 NOTE = "Every line is taken word for word from the document; the reference after it says where."
-BRIEF_NOTE = ("Written by AI from the document’s own lines, shown below with their references. It is in the "
-              "model’s words, not the document’s, and can occasionally rephrase something inexactly — "
-              "check it against the lines and the Source.")
+BRIEF_LINES = "#brief-lines"     # the link that shows or hides the lines an AI brief was written from
+BRIEF_NOTE = ("Written by AI from {n} of the document’s own lines, in the model’s words, not the document’s. It can "
+              "occasionally rephrase something inexactly: check it against those lines, the extracted text and the "
+              "original.")
 LINK_CHARS = 32     # a section name used as a reference is shortened beyond this
 EMPTY = {
     "no_text": "No text was read from this document, so there is nothing to summarize.",
@@ -121,18 +122,34 @@ def source_paragraphs(blocks):
     return out
 
 
-def to_html(summary, t, details=False):
-    """The summary pane: each line with a link to where it comes from ("#l<line id>": that line in the Source pane)."""
+def to_html(summary, t, details=False, brief_open=False, brief_status=""):
+    """The summary pane: each line with a link to where it comes from ("#l<line id>": that line in the Source pane).
+    With an AI brief (or one being written: brief_status says so until its first words), the brief comes first, then
+    the link to the lines it was written from (shown when brief_open), then the level's lines, word for word."""
     link = lambda l: (f' <a href="#l{l.id}" style="color:{t["link"]}; font-size:{tk.TEXT_CAPTION}px; '
                       f'text-decoration:none;">{escape(where(summary, l)).replace(" ", "&nbsp;")}</a>')   # never split "p. 3"
     tag = lambda l: (f'<span style="color:{t["secondary"]}; font-size:{tk.TEXT_CAPTION}px;">{escape(mark(summary, l))}'
                      f'</span> ' if mark(summary, l) else "")
     out = [f'<body style="font-family:\'{tk.FONT}\'; font-size:{tk.TEXT_READING}px; color:{t["text"]};">']
-    if summary.brief_text:
+    small = f'color:{t["secondary"]}; font-size:{tk.TEXT_SECONDARY}px;'
+    if summary.brief_text or brief_status:
         out += [f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px;">{escape(p)}</p>'
                 for p in summary.brief_text.split("\n") if p.strip()]
-        out.append(f'<p style="margin-top:0; margin-bottom:{tk.GROUP}px; color:{t["secondary"]}; '
-                   f'font-size:{tk.TEXT_SECONDARY}px;"><i>{escape(BRIEF_NOTE)}</i></p>')
+        if brief_status:
+            out.append(f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px; {small}"><i>{escape(brief_status)}</i></p>')
+        n = len(summary.brief_lines)
+        if n:
+            toggle = "Hide them" if brief_open else "Show them"
+            out.append(f'<p style="margin-top:0; margin-bottom:{tk.TIGHT}px; {small}">'
+                       f'{escape(BRIEF_NOTE.format(n=f"{n} line" + "s" * (n != 1)))} '
+                       f'<a href="{BRIEF_LINES}" style="color:{t["link"]};">{toggle}</a></p>')
+        if brief_open:
+            out += [f'<table cellspacing="0" cellpadding="0" style="margin-top:0; margin-bottom:{tk.TIGHT}px; '
+                    f'margin-left:{tk.PAD}px; {small}"><tr><td width="{tk.GROUP}">'
+                    f'{"§" if l.kind == "heading" else "•"}</td><td>{escape(l.text)}{link(l)}</td></tr></table>'
+                    for l in summary.brief_lines]
+        out.append(f'<p style="margin-top:{tk.GROUP}px; margin-bottom:{tk.RELATED}px; font-weight:{tk.WEIGHT_STRONG};">'
+                   f'{escape(LEVEL_NAMES[summary.level])}, word for word from the document</p>')
     if summary.gaps:
         toggle = "Hide details" if details else "Show details"
         out.append(f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px; color:{t["amber"]}; '

@@ -1,6 +1,30 @@
 # SummarEase status
 
-2026-12-06 · decision record 1.0
+2026-12-06 · decision record 1.0 (1.1 proposed)
+
+## Three panes, a faster brief, and Brief on short documents (2026-12-06, owner's choices; record 1.1 proposed)
+
+- **Asked:** the original shown too, as three panes (the original, scrollable; the extracted text, to match against
+  it; the summary). The brief was too slow, and Brief was unusable on short content (its 30-word budget can fit no
+  whole line).
+- **Original pane** (`summarease/original.py`, `PagesView` in `app.py`): PDFs drawn by PyMuPDF, photos and pasted
+  pictures by Pillow, from the bytes the text was read from (hash-checked). Word, PowerPoint and ODT are drawn by the
+  installed Microsoft Office (owner's choice) from a copy in the temp folder, read-only, macros off; the copy and
+  its PDF are deleted (retried while Office releases its lock), and an Office this conversion started is the only one
+  ever stopped. Clicking in the extracted text, or a summary link, marks that place on the page; the two panes
+  scroll together. Pasted text has no original: two panes. Narrow windows use three tabs.
+- **Brief from the Detailed lines** (owner's choice): the AI always writes from the Detailed level's lines, capped
+  at 350 words, whatever the level; the level sets only the length. So Brief works on any document with text. The
+  lines it used are one click away ("Show them"); the level's own lines stay below, word for word, and are what Copy
+  and Export use. This changes how C16 reads: record 1.1 is proposed to the owner, not yet written.
+- **Speed:** the model now lives in its own process for the session (hashed and loaded once) and reads the
+  document's lines in the background as soon as it is opened; Summarize then shows the lines at once and streams
+  the brief in. Measured offscreen on the owner's CPU with a 3-page invented PDF: lines 0.7 s, first AI words
+  1.2-1.5 s, a whole brief 11-15 s; the background read about 21 s after opening (first use, including the hash
+  and load). Cancel/Esc stops a brief; a brief cut short is removed, not shown half-written.
+- **Checked:** full suite (195 passing; `test_brief.py` rewritten for the engine, `test_original.py` new, with one
+  test that runs real Word, marked `office`); real Word and PowerPoint conversions (hidden slides included, the
+  original unchanged, no Office process or temp copy left behind).
 
 ## AI brief: summaries rewritten into prose (2026-12-06, record 1.0, owner's choice)
 

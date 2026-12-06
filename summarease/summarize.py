@@ -91,7 +91,8 @@ class Summary:
     whole: bool = False          # a short document: every line this level could use is shown (C12)
     tables: int = 0              # table blocks: in the Source, not summarized
     omitted: list = field(default_factory=list)  # [(section, first unit)] with material that did not fit the budget
-    brief_text: str = ""         # an AI brief of the lines, in the model's own words (brief.py); "" when off/absent
+    brief_text: str = ""         # an AI brief, in the model's own words (brief.py); "" when off/absent
+    brief_lines: list = field(default_factory=list)   # the lines the AI brief is written from (brief_source)
 
     @property
     def lines(self):
@@ -422,3 +423,26 @@ def method_for(src):
 
 def summarize(src, level, method=None):
     return build(src, level, method or method_for(src))
+
+
+BRIEF_INPUT_WORDS = 350     # the AI reads about 28 tokens a second on a typical CPU: this bounds its reading time
+
+
+def brief_source(src, cap=BRIEF_INPUT_WORDS):
+    """The lines the AI brief is written from, whatever the level (record 1.1): the Detailed summary's lines (on a
+    document too short for Detailed, Comprehensive's); on a long document, its best-ranked lines that fit `cap`
+    words. In document order. The level only sets how long the brief is."""
+    lines = summarize(src, "detailed").lines or summarize(src, "comprehensive").lines
+    if sum(len(l.text.split()) for l in lines) <= cap:
+        return lines
+    sections = sections_of(src)
+    method = method_for(src)
+    order = {"structure": structure, "ranking": ranking}[method](sections, candidates(sections, src), src)
+    rank = {l.id: i for i, l in enumerate(order)}
+    keep, room = [], cap
+    for l in sorted(lines, key=lambda l: (rank.get(l.id, math.inf), l.id)):
+        n = len(l.text.split())
+        if n <= room:
+            keep.append(l)
+            room -= n
+    return sorted(keep, key=lambda l: l.id)

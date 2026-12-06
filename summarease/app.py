@@ -33,6 +33,7 @@ from . import export, present
 from . import tokens as tk
 from .readable import DETAILS, from_record, from_text, to_html
 from .photo import SUPPORTED
+from . import picture_ocr
 from .reader import ocr
 from .summarize import (
     DEFAULT_LEVEL, LEVEL_HINTS, LEVEL_NAMES, LEVELS, source_from_record, source_from_text, summarize,
@@ -72,8 +73,9 @@ memory and not stored.</p>
 <p><b>Keys</b><br>Ctrl+O open · Ctrl+V paste text or a picture · Ctrl+, settings · Ctrl+F find in the source · Enter / Shift+Enter next / previous
 match<br>Ctrl+= / Ctrl+- / Ctrl+0 text size · Esc cancel the work in progress</p>
 <p><b>Licences</b><br>SummarEase is free software under the GNU Affero General Public License, version 3. It uses
-PyMuPDF (GNU AGPL 3), Qt for Python (PySide6, GNU LGPL 3), Tesseract OCR (Apache 2.0), Pillow (MIT-CMU) and
-pillow-heif (BSD 3, with libheif under GNU LGPL 3).</p>"""
+PyMuPDF (GNU AGPL 3), Qt for Python (PySide6, GNU LGPL 3), Tesseract OCR (Apache 2.0), RapidOCR with PaddleOCR's
+models (Apache 2.0), ONNX Runtime (MIT), OpenCV (Apache 2.0), Pillow (MIT-CMU) and pillow-heif (BSD 3, with libheif
+under GNU LGPL 3).</p>"""
 
 
 def style_sheet(t):
@@ -385,12 +387,17 @@ class SettingsDialog(QDialog):
         self.smaller.setEnabled(zoom > ZOOM_MIN)
         self.larger.setEnabled(zoom < ZOOM_MAX)
         self.reset.setEnabled(zoom != 1.0)
-        installed = ocr.tessdata() is not None
+        installed = ocr_installed()
         self.ocr.setEnabled(installed)
         self.ocr_note.setText(
-            "Tesseract isn't installed, so text in pictures is listed as not read." if not installed else
+            "No OCR engine is installed, so text in pictures is listed as not read." if not installed else
             "Text read by OCR is marked. Off: pictures are skipped and listed as not read, which is quicker."
             if self.ocr.isChecked() else "Off: pictures are skipped and listed as not read.")
+
+
+def ocr_installed():
+    """Either engine: RapidOCR's models (photos, pasted pictures) or Tesseract (scanned PDFs, through the reader)."""
+    return picture_ocr.available() or ocr.tessdata() is not None
 
 
 def system_theme():
@@ -992,7 +999,7 @@ class MainWindow(QMainWindow):
         box = QMessageBox(self)
         box.setWindowTitle("Help and about SummarEase")
         box.setTextFormat(Qt.RichText)
-        state = ("available" if self.ocr_on else "switched off in Settings") if ocr.tessdata() else \
+        state = ("available" if self.ocr_on else "switched off in Settings") if ocr_installed() else \
             "not installed, so text in pictures is listed as not read"
         box.setText(HELP.format(ocr=state, settings=escape(self.settings.fileName())))
         open_dialog(box, self.motion)

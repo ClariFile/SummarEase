@@ -7,3 +7,6 @@ __pycache__/
 # Local data (private term list, fixture map) and test output
 data/
 test-output/
+
+# Picture-OCR models, fetched at setup (python -m tools.fetch_ocr_models)
+models/

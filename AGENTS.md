@@ -26,6 +26,7 @@ DECISION_RECORD.md win. Never edit DECISION_RECORD.md; propose changes to the ow
 ```
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt   # setup; needs the owner's approval
+.venv\Scripts\python -m tools.fetch_ocr_models                # setup: picture-OCR models, once (internet)
 .venv\Scripts\python -m summarease.app                        # run
 .venv\Scripts\python -m pytest                                # test (full suite, before reporting)
 .venv\Scripts\python -m pytest -m "not ocr"                   # test without the slower real-OCR tests

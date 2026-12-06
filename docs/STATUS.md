@@ -11,22 +11,18 @@
   since word processors put both on the clipboard. A pasted picture is read in a worker from memory
   (`photo.read_bytes`) and shown as "Pasted picture (not stored)"; nothing is written (C9).
 - **Drop overlay:** dragging over the window shows what a drop will do ("Drop to open", "Drop to read this
-  picture") or that it can't ("SummarEase can't open this kind of file", the drop refused). Opacity only, 150 ms in
-  and 100 ms out on a strong ease-out, retargeted from where it is; at once with Reduce motion.
+  picture") or that it can't ("SummarEase can't open this kind of file", the drop refused). Opacity only, on a strong
+  ease-out, retargeted from where it is (timings under Motion); at once with Reduce motion.
 - **Find** has visible previous and next buttons (Enter and Shift+Enter still work).
-- **OCR of photos:** the background is a local median at two sizes, matched half a step to each side, and ink is
-  the colour distance from it, so coloured writing, white writing on coloured bands, cream paper, shadows and the
-  desk read. Pictures under 1200 px are enlarged up to 3 times. Synthetic benchmark (invented pages, not an accuracy
-  claim): lines read on 8 camera-style photos 65 → 78 of 80, on 8 screenshots 62 → 80. Tesseract's larger "best"
-  English model was measured: no gain, twice as slow, not adopted.
-- **Heavy headlines (2026-12-06, the owner saw "240Hz Gaming" read as "eShay MATIN Fas GANING"):** a photo is
-  now read three times: the ink cleaning, the plain grey picture (strokes wider than the median window come out
-  hollow in the ink cleaning), and the grey picture with strokes thinned (very heavy letters that touch were taken
-  for a picture). The readings are merged line by line by position: a line replaces the lines it overlaps when more
-  of it reads as words (`photo.score`), and goes in where nothing was kept. Synthetic headlines (5 heavy fonts,
-  screenshot and photo): 9.2 → 25.2 of 30; camera photos and screenshots unchanged (78 and 80 of 80), no junk lines
-  added. A photo takes about 2.6 s instead of 0.8 s. Not an accuracy claim; the owner's failing picture is the
-  test that counts.
+- **Pictures are read by RapidOCR (record 0.7, C15, owner's choice after a trial):** PaddleOCR's detector and
+  English recogniser on ONNX Runtime (`summarease/picture_ocr.py`), for photos and pasted or dropped pictures. The
+  models (18 MB) are fetched once at setup (`python -m tools.fetch_ocr_models`, into the git-ignored `models/ocr`)
+  and given by path, so nothing downloads at run time; without them pictures are said to be unread. Lines under
+  confidence 0.5 or dropped by the reader's junk filter are counted as unread. Scanned PDFs keep Tesseract through
+  the reader. Trial (synthetic sets, not an accuracy claim): headlines 80, camera photos 80, screenshots 80 of 80,
+  against Tesseract's best pipeline here (cleaning, three readings merged) at 71, 78 and 80; the owner's own photo
+  of a screen, which Tesseract misread (a logo sticker, times, "0 credits"), reads right except "%", read as "96".
+  That Tesseract pipeline was removed. About 1 to 3 s a photo.
 - **Motion:** a new document's text and a new summary fade in (240 ms), Settings and Help fade in (200 ms) and
   close at once, the drop overlay 200 ms in and 140 ms out; opacity only, strong ease-out, retargeted mid-fade,
   nothing with Reduce motion. Zoom, find, the level box and tabs stay instant: they are used many times a day.
@@ -39,8 +35,8 @@
 
 - **Built:** JPG, PNG and HEIC/HEIF open like documents (`summarease/photo.py`). The photo is read once, read-only,
   and checked unchanged; in memory it is turned upright (EXIF), made grey, shadows and uneven light taken away,
-  then read as a one-page PDF by the copied reader's own parser, so OCR runs offline through Tesseract, its text is
-  marked as OCR and gaps are said. The six pinned reader files are unchanged.
+  then read as a one-page PDF by the copied reader's own parser, so OCR runs offline (Tesseract until 0.7, RapidOCR
+  since), its text is marked as OCR and gaps are said. The six pinned reader files are unchanged.
 - **Dependencies (owner-approved 2026-12-06):** Pillow 13.0.0 and pillow-heif 1.9.0, installed at setup.
 - **Checked:** `tests/test_photo.py`: invented text photographed synthetically (shadow, blur, noise, tilt, JPEG,
   sideways EXIF) reads at least 90% of its words and more than without the cleaning; HEIC reads; every level is

@@ -58,20 +58,9 @@ def test_a_camera_photo_is_read_by_ocr_and_left_unchanged(tmp_path, name, fmt):
     assert res.status == "ok", res.reason
     unit = res.record.units[0]
     assert res.record.format == "photo" and unit.ocr_status == "done" and not unit.text.strip()
-    assert found(unit.ocr_text) >= 0.9                    # upright, shadow taken away: almost every word
+    assert found(unit.ocr_text) >= 0.9                    # upright, shadow and all: almost every word
     assert hashlib.sha256(path.read_bytes()).hexdigest() == before == res.sha256
     assert sorted(p.name for p in tmp_path.iterdir()) == [name]  # nothing written next to it
-
-
-@pytest.mark.ocr
-def test_the_cleaning_is_what_reads_the_shadowed_words(tmp_path):
-    from PIL import ImageOps
-
-    from summarease.reader.pdf import _parse
-
-    path = camera_photo(tmp_path / "p.jpg")
-    raw = _parse(photo.to_pdf(ImageOps.exif_transpose(Image.open(path)).convert("L"))).units[0].ocr_text
-    assert found(photo.read_photo(path).record.units[0].ocr_text) > found(raw)
 
 
 @pytest.mark.ocr
@@ -100,19 +89,6 @@ def test_an_unreadable_picture_fails_with_a_plain_reason(tmp_path, data):
     path.write_bytes(data)
     res = photo.read_file(path)
     assert (res.status, res.reason) == ("failed", "unreadable picture")
-
-
-def test_the_cleaning_uprights_whitens_and_bounds_the_picture():
-    rgba = Image.new("RGBA", (5000, 300), (0, 0, 0, 0))                   # transparent: white, as on screen
-    out = photo.clean(rgba)
-    assert out.mode == "L" and max(out.size) == photo.MAX_SIDE and out.getextrema()[0] > 200
-    exif = Image.Exif()
-    exif[0x0112] = 6
-    buf = io.BytesIO()
-    Image.new("RGB", (400, 200), "white").save(buf, "JPEG", exif=exif)
-    assert photo.clean(Image.open(buf)).size == (600, 1200)       # upright, and small: enlarged 3 times
-    dark = Image.new("L", (400, 400), 20)                                 # a blackboard comes out light
-    assert photo.clean(dark).getpixel((200, 200)) > 200
 
 
 def test_the_app_opens_a_photo(tmp_path):
@@ -163,20 +139,6 @@ def test_coloured_writing_bands_and_an_email_are_all_read(tmp_path):
     assert "Contact:" in text and "@example.org" in text           # the email line, kept (OCR may misread a letter)
 
 
-def test_the_cleaning_leaves_coloured_writing_dark_on_white():
-    img = Image.new("RGB", (1800, 1200), (255, 242, 180))                    # cream paper, not enlarged
-    for x0, colour in ((200, (255, 215, 0)), (800, (230, 30, 30))):          # yellow and red strokes
-        Image.Image.paste(img, colour, (x0, 560, x0 + 400, 576))
-    Image.Image.paste(img, (200, 20, 20), (0, 900, 1800, 1040))               # a red band
-    Image.Image.paste(img, (255, 255, 255), (600, 962, 1200, 978))            # white writing on it
-    out = photo.clean(img)
-    assert out.size == img.size
-    assert out.getpixel((400, 568)) < 80 and out.getpixel((1000, 568)) < 80  # both strokes dark
-    assert out.getpixel((100, 200)) > 200 and out.getpixel((100, 940)) > 200 # paper and band both white
-    assert out.getpixel((900, 970)) < 80                                      # white writing comes out dark
-    assert out.crop((0, 890, 1800, 910)).getextrema()[0] > 150                # no outline along the band's edge
-
-
 def headline_photo(path, font):
     """An invented headline in a very heavy font, white on a dark gradient, with a small line under it."""
     from PIL import ImageDraw, ImageFont
@@ -199,37 +161,86 @@ def test_a_heavy_headline_is_read_and_the_small_line_too(tmp_path):
     text = " ".join(photo.read_file(headline_photo(tmp_path / "h.png", font)).record.units[0].ocr_text.split())
     assert "240Hz GAMING" in text and "Fast panel with quick response" in text
 
-
-def unit(*lines):
-    """A unit as the reader leaves it: one picture, lines (text, top, kept) a tenth of the page high."""
-    from types import SimpleNamespace
-
-    ls = [{"text": t, "bbox": [0.05, y, 0.9, y + 0.1], "kept": k} for t, y, k in lines]
-    return SimpleNamespace(ocr_layout=[{"picture": 0, "region": None, "blocks": [{"bbox": None, "lines": ls}]}],
-                           ocr_text="\n".join(t for t, _, k in lines if k), ocr_status="done",
-                           ocr_pictures=[{"picture": 0, "outcome": "read"}])
-
-
-def test_the_readings_merge_line_by_line():
-    u = unit(("eShay MATIN Fas GANING", 0.1, True), ("Fast panel with quick response", 0.5, True))
-    photo.merge(u, unit(("240Hz GAMING", 0.11, True), ("Fast panel wth", 0.5, True), ("Order today", 0.8, True)))
-    assert u.ocr_text.splitlines() == ["240Hz GAMING", "Fast panel with quick response", "Order today"]
-    same = unit(("Fast panel with quick response", 0.5, True))
-    photo.merge(same, unit(("Fast panel with quick response", 0.5, True)))
-    assert same.ocr_text == "Fast panel with quick response"          # read twice, shown once
-    empty = unit(("ooe ee", 0.3, False))
-    empty.ocr_text, empty.ocr_status, empty.ocr_pictures = None, "no_text", [{"picture": 0, "outcome": "no_text"}]
-    photo.merge(empty, unit(("240Hz GAMING", 0.3, True)))
-    assert (empty.ocr_text, empty.ocr_status, empty.ocr_pictures[0]["outcome"]) == ("240Hz GAMING", "done", "read")
+def test_the_picture_is_uprighted_whitened_and_bounded_not_enlarged():
+    rgba = Image.new("RGBA", (5000, 300), (0, 0, 0, 0))                   # transparent: white, as on screen
+    out = photo.prepare(rgba)
+    assert out.mode == "RGB" and max(out.size) == photo.MAX_SIDE and out.getextrema()[0][0] == 255
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 200), "white").save(buf, "JPEG", exif=exif)
+    assert photo.prepare(Image.open(buf)).size == (200, 400)
 
 
-def test_the_score_prefers_real_words():
-    assert photo.score("240Hz GAMING") > photo.score("eShay MATIN Fas GANING") > photo.score("�� <o�o<�")
+class FakeEngine:
+    """What RapidOCR returns: boxes (four corners each), texts and confidences."""
+    def __init__(self, lines):
+        self.lines = lines
+
+    def __call__(self, img):
+        from types import SimpleNamespace
+
+        boxes = [[[10, y], [300, y], [300, y + 20], [10, y + 20]] for y in range(10, 10 + 30 * len(self.lines), 30)]
+        return SimpleNamespace(boxes=boxes or None, txts=tuple(t for t, _ in self.lines) or None,
+                               scores=tuple(c for _, c in self.lines) or None)
 
 
-def test_a_reading_that_is_mostly_junk_may_improve_lines_but_not_add_its_own():
-    u = unit(("eShay MATIN Fas", 0.1, True), ("Show more", 0.5, True))
-    junky = unit(("240Hz ULTRA FAST", 0.11, True), ("Seton", 0.3, True), ("ee oe ae", 0.6, False),
-                 ("iia rae ar op taal ree ea yee", 0.7, False), ("eet te woe", 0.8, False))
-    photo.merge(u, junky)
-    assert u.ocr_text.splitlines() == ["240Hz ULTRA FAST", "Show more"]        # improved; "Seton" not added
+def read_with(monkeypatch, lines):
+    from summarease import picture_ocr
+
+    monkeypatch.delenv("CLASSIFILE_OCR", raising=False)
+    monkeypatch.setattr(picture_ocr, "available", lambda: True)
+    monkeypatch.setattr(picture_ocr, "engine", lambda: FakeEngine(lines))
+    return photo.read_bytes(png(Image.new("RGB", (400, 300), "white"))).record
+
+
+def png(img):
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_unsure_and_junk_lines_are_left_out_and_counted_as_unread(monkeypatch):
+    rec = read_with(monkeypatch, [("Seeds arrive next week", 0.97), ("Bring gloves", 0.31), ("ee oe ae", 0.9),
+                                  ("Contact: plots@example.org", 0.95)])
+    u = rec.units[0]
+    assert u.ocr_status == "done" and rec.ocr["engine"].startswith("rapidocr")
+    assert u.ocr_text.splitlines() == ["Seeds arrive next week", "Contact: plots@example.org"]   # email: readmit
+    assert u.ocr_discarded_chars == len("Bringgloves") + len("eeoeae")
+    assert [b.kind for b in from_record(rec)][:3] == ["label", "note", "ocr"]
+
+
+def test_a_picture_without_text_is_said_to_have_none(monkeypatch):
+    u = read_with(monkeypatch, []).units[0]
+    assert (u.ocr_status, u.ocr_text, u.ocr_pictures) == ("no_text", None, [{"picture": 0, "outcome": "no_text"}])
+
+
+def test_without_the_models_pictures_are_said_to_be_unread(monkeypatch):
+    from summarease import picture_ocr
+
+    monkeypatch.delenv("CLASSIFILE_OCR", raising=False)
+    monkeypatch.setattr(picture_ocr, "MODELS", picture_ocr.MODELS / "missing")
+    rec = photo.read_bytes(png(Image.new("RGB", (400, 300), "white"))).record
+    assert rec.units[0].ocr_status == "unavailable" and not rec.ocr["available"]
+    assert from_record(rec)[0].kind == "gaps"
+
+
+def test_an_engine_failure_is_said_and_names_no_text(monkeypatch):
+    from summarease import picture_ocr
+
+    def broken():
+        raise RuntimeError("secret words from the page")
+
+    monkeypatch.delenv("CLASSIFILE_OCR", raising=False)
+    monkeypatch.setattr(picture_ocr, "available", lambda: True)
+    monkeypatch.setattr(picture_ocr, "engine", lambda: broken)
+    u = photo.read_bytes(png(Image.new("RGB", (400, 300), "white"))).record.units[0]
+    assert u.ocr_status == "failed" and u.ocr_pictures[0]["outcome"] == "engine_failed"
+
+
+def test_the_readers_own_ocr_switch_is_left_as_it_was(monkeypatch, tmp_path):
+    import os
+
+    monkeypatch.delenv("CLASSIFILE_OCR", raising=False)
+    photo.read_file(camera_photo(tmp_path / "p.jpg"))
+    assert "CLASSIFILE_OCR" not in os.environ

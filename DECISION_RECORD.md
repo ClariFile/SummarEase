@@ -1,6 +1,6 @@
 # Decision Record — SummarEase
 
-Version 0.6 · 2026-12-06
+Version 0.7 · 2026-12-06
 
 **Status:** authoritative. Only the owner can change it. Every change goes in the changelog at the end.
 Confirmed entries come from ClassiFile's decision record (A11) and the owner's decisions. Proposals are kept apart
@@ -95,6 +95,18 @@ the document. Any later rewriting (P3) is a separate decision.
 - A searchable copy of a scanned document (its pages with the OCR text laid under them) is not in v1. It stays a
   possible later feature: it would be a new file made on request, so it is allowed.
 
+**C15 OCR engine for pictures** (confirmed in 0.7): photos, scans as pictures and pasted or dropped pictures are read
+by RapidOCR (PaddleOCR's detector and English recogniser, PP-OCRv5, on ONNX Runtime), offline.
+- Allowed as an ML library under the project rules: rapidocr, onnxruntime and opencv-python-headless, with their
+  own requirements. Licences: Apache 2.0, MIT and BSD, compatible with AGPL-3.0.
+- The models are fetched once at setup and given to the engine by path; normal use never downloads (C2).
+- Its text is OCR text everywhere (C12). Lines it is unsure of, or that the junk filter drops, are not shown and
+  are said to be unread (C8).
+- Scanned PDFs keep Tesseract through the copied reader. Using RapidOCR there would be a proposal upstream to
+  ClassiFile's reader.
+- Chosen on evidence from a trial (2026-12-06): on the owner's own photo of a screen, and on made-up headlines,
+  photos and screenshots (80/80 each, against Tesseract's 71, 78 and 80). That is not an accuracy claim (C3).
+
 ## Proposals (not confirmed)
 
 - **P3 A local LLM only later:** optional, and only to rewrite an extractive draft, never to add content.
@@ -121,3 +133,7 @@ the document. Any later rewriting (P3) is a separate decision.
 - **0.6 (2026-12-06):** C3: camera photos and scans (JPG, PNG, HEIC/HEIF) are accepted, read by OCR offline as one
   page each, their text marked as OCR and gaps said. New dependencies Pillow and pillow-heif approved. Written by
   the agent at the owner's explicit request; authorized by the owner.
+- **0.7 (2026-12-06):** C15: pictures are read by RapidOCR (PaddleOCR's English models on ONNX Runtime), offline,
+  with the models fetched once at setup; scanned PDFs keep Tesseract. New dependencies rapidocr, onnxruntime and
+  opencv-python-headless approved after a trial. Written by the agent at the owner's explicit request; authorized
+  by the owner.

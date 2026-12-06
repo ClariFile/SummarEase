@@ -1,6 +1,6 @@
 # Decision Record — SummarEase
 
-Version 0.8 · 2026-12-06
+Version 0.9 · 2026-12-06
 
 **Status:** authoritative. Only the owner can change it. Every change goes in the changelog at the end.
 Confirmed entries come from ClassiFile's decision record (A11) and the owner's decisions. Proposals are kept apart
@@ -143,4 +143,11 @@ by RapidOCR (PaddleOCR's detector and English recogniser, PP-OCRv5, on ONNX Runt
 - **0.8 (2026-12-06):** C15: the picture-OCR models are checked against a known SHA-256 at load; a tampered or
   swapped model is refused and pictures are said to be unread. Recorded that the models are public, not hidden
   (obfuscation is not possible on a desktop app and would fight the AGPL). Written by the agent at the owner's
+  explicit request; authorized by the owner.
+- **0.9 (2026-12-06):** The app summarizes prose by the sentence-ranking method (sentences central to the whole
+  document, near-duplicates removed) instead of the opening-lines baseline; summaries now read as the document's
+  point, not its first lines. Still extractive, verbatim lines, in document order (C12, C13 unchanged); slides
+  still by structure. An M2 method-default decision (MILESTONES.md); the baseline stays for comparison, and the
+  full meaning rubric (P4) is still to confirm it. Chosen by the owner after the agent showed ranking catches the
+  finding and the recommendation where the baseline showed the opening. Written by the agent at the owner's
   explicit request; authorized by the owner.

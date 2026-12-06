@@ -90,9 +90,9 @@ def test_speaker_notes_and_hidden_slides_appear_only_at_comprehensive(tmp_path):
     assert any(l.kind == "note" for l in full.lines) and any(l.unit in hidden for l in full.lines)
 
 
-def test_prose_uses_the_baseline_in_the_app_until_a_method_beats_it():
+def test_prose_is_summarized_by_central_sentences_in_the_app():
     src = source_from_text(from_text("One sentence here. Another one here."))
-    assert method_for(src) == "baseline"
+    assert method_for(src) == "ranking"      # not the opening-lines baseline (that stays for the rubric)
 
 
 def test_ranking_removes_near_duplicates_and_prefers_central_sentences():

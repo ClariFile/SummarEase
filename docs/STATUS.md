@@ -1,6 +1,23 @@
 # SummarEase status
 
-2026-12-06 · decision record 0.6
+2026-12-06 · decision record 0.9
+
+## Prose summaries use sentence ranking (2026-12-06, record 0.9, owner's choice)
+
+- **Why:** the owner found prose summaries read like "lines extracted," not a brief. The app was using the
+  `baseline` method for prose — the opening lines of the document or of each section (`summarize.py`,
+  `method_for`). The stronger `ranking` method (sentences central to the whole document by TF-IDF cosine,
+  near-duplicates removed) was built but never switched on.
+- **Change:** `method_for` returns `ranking` for prose (slides still `structure`). On an invented document the
+  baseline spent two of five lines on "a grey morning" and "refreshments" and missed the recommendation; ranking
+  dropped the filler and caught the finding and the recommendation. Still extractive, verbatim lines, in document
+  order (C12, C13 unchanged) — no rewriting, no new dependency.
+- **Ceiling (told to the owner):** even the best extraction shows verbatim lines, not prose written in the app's
+  own words. A true brief would be abstractive (proposal P3): a local LLM, a decision-record change (rule 6, C2),
+  and guardrails against inventing content. Not done; the owner chose to sharpen extraction first.
+- **Checked:** full suite; the development-set evaluation still passes the structural checks for ranking on prose
+  (traceable, budgets, nesting, gaps, same output). The meaning rubric (P4) is still to confirm quality; the
+  `baseline` stays in the code for that comparison.
 
 ## Interface and OCR improvements (2026-12-06, at the owner's request)
 

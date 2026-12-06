@@ -413,9 +413,10 @@ def _rounds(groups, rank, room, most):
 
 
 def method_for(src):
-    """What the app shows: slides by structure (C12); prose by the opening-lines baseline until a method beats it
-    on the owner's rubric (MILESTONES.md, M2)."""
-    return "structure" if src.slides else "baseline"
+    """What the app shows: slides by structure (C12); prose by central sentences (ranking), which reads as the
+    document's point, not its opening lines. Still extractive, verbatim lines (C13); the baseline (opening lines)
+    stays for comparison on the rubric (MILESTONES.md, M2)."""
+    return "structure" if src.slides else "ranking"
 
 
 def summarize(src, level, method=None):

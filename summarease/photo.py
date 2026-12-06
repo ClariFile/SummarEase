@@ -18,6 +18,7 @@ from pillow_heif import register_heif_opener
 from .reader import READERS, read_document
 from .reader.common import ReadFailure, read_snapshot
 from .reader.pdf import _parse
+from .readmit import readmit
 
 register_heif_opener()
 
@@ -25,10 +26,15 @@ PHOTOS = (".jpg", ".jpeg", ".png", ".heic", ".heif")
 SUPPORTED = (*READERS, *PHOTOS)
 MAX_SIDE = 3500      # pixels on the long side: a phone photo of a page at about 300 DPI
 DPI = 300            # the PDF page is sized so the reader's OCR renders the picture at its own size
-REDUCE = 8           # the paper is estimated on a copy this many times smaller
-# ponytail: global shadow removal and EXIF rotation only; no perspective correction (a page shot at a steep angle
+MIN_SIDE = 1200      # smaller pictures (screenshots, crops) are enlarged, up to 3 times: OCR wants letters about
+                     # 20 px high. Larger ones are left alone: enlarging a 200 DPI photo made OCR miss lines
+BACKGROUND_SIDE = 200  # the background is measured on a copy about this many pixels on its short side
+MEDIANS = (5, 9)     # median windows, in pixels of that copy: about 2.5% and 4.5% of the short side. Each pixel's
+                     # ink is its smaller distance: a band's edge, which only the larger window misreads, stays white
+# ponytail: background by a local median and EXIF rotation only; no perspective correction (a page shot at a steep angle
 # reads worse) and no orientation detection for photos that lost their EXIF. Add OpenCV page detection and
-# Tesseract OSD if the owner's real photos show they matter.
+# Tesseract OSD if the owner's real photos show they matter. Bold strokes wider than half the median window
+# (very large headlines) come out hollow; a larger window fixes them at the cost of shadow detail.
 
 
 def is_photo(path):
@@ -36,8 +42,11 @@ def is_photo(path):
 
 
 def read_file(path):
-    """A ReadResult for any supported file: a photo through read_photo, a document through the reader."""
-    return read_photo(path) if is_photo(path) else read_document(path)
+    """A ReadResult for any supported file: a photo through read_photo, a document through the reader; plainly
+    textual OCR lines the reader's junk filter dropped are put back (readmit.py)."""
+    res = read_photo(path) if is_photo(path) else read_document(path)
+    readmit(res.record)
+    return res
 
 
 def read_photo(path):
@@ -57,21 +66,37 @@ def _record(data):
 
 
 def clean(img):
-    """Upright, grey, at most MAX_SIDE, dark text on even white paper."""
+    """Upright, at most MAX_SIDE, small pictures enlarged, then writing as dark on plain white, whatever its colour.
+
+    The background is measured, not assumed: a median over a small copy (it ignores the writing, which is the
+    minority of nearby pixels, whatever its colour) gives each place's paper colour, shadow and light included.
+    Each pixel's ink is how far it is from that colour, in the channel that differs most: black, blue, red or
+    yellow writing on white or coloured paper, and white writing on a coloured band, all come out dark on white,
+    and the desk around the page comes out white, as background."""
     img = ImageOps.exif_transpose(img)
     if "A" in img.getbands() or "transparency" in img.info:     # transparent parts show as white, as on screen
         img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img.convert("RGBA"))
-    img = img.convert("L")
+    img = img.convert("RGB")
     img.thumbnail((MAX_SIDE, MAX_SIDE))
-    if img.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0)) < 110:
-        img = ImageOps.invert(img)      # light writing on a dark board or slide
-    if min(img.size) >= REDUCE * 8:
-        # The paper without the writing: the lightest nearby value on a small copy, smoothed, at full size. Taking
-        # the picture from it leaves the writing on flat white whatever the light or shadow was.
-        small = img.reduce(REDUCE).filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(3))
-        paper = small.resize(img.size, Image.Resampling.BILINEAR)
-        img = ImageChops.invert(ImageChops.subtract(paper, img))
-    return ImageOps.autocontrast(img, cutoff=1)
+    if max(img.size) < MIN_SIDE:        # screenshots and small crops: OCR wants letters about 20 px high
+        k = min(3.0, MIN_SIDE / max(img.size))
+        img = img.resize((round(img.width * k), round(img.height * k)), Image.Resampling.LANCZOS)
+    f = max(1, min(img.size) // BACKGROUND_SIDE)
+    if min(img.size) // f < max(MEDIANS):
+        return ImageOps.autocontrast(img.convert("L"), cutoff=1)
+    small = img.reduce(f)
+    ink = None
+    for size in MEDIANS:
+        background = small.filter(ImageFilter.MedianFilter(size)).resize(img.size, Image.Resampling.BILINEAR)
+        # The background here and half a pixel of the small copy away on each side: a pixel on a blurred edge
+        # between two colours (a band, the page against the desk) matches the colour beyond it, and is not taken
+        # for ink. (A whole pixel away read fewer lines on the made-up photos; half a pixel read the most.)
+        h = max(1, f // 2)
+        for dx, dy in ((0, 0), (h, 0), (-h, 0), (0, h), (0, -h)):
+            r, g, b = ImageChops.difference(img, ImageChops.offset(background, dx, dy)).split()
+            here = ImageChops.lighter(ImageChops.lighter(r, g), b)
+            ink = here if ink is None else ImageChops.darker(ink, here)   # the closest background wins
+    return ImageOps.invert(ImageOps.autocontrast(ink, cutoff=(0, 1)))
 
 
 def to_pdf(img):

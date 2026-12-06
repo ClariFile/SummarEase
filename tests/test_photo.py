@@ -110,7 +110,7 @@ def test_the_cleaning_uprights_whitens_and_bounds_the_picture():
     exif[0x0112] = 6
     buf = io.BytesIO()
     Image.new("RGB", (400, 200), "white").save(buf, "JPEG", exif=exif)
-    assert photo.clean(Image.open(buf)).size == (200, 400)
+    assert photo.clean(Image.open(buf)).size == (600, 1200)       # upright, and small: enlarged 3 times
     dark = Image.new("L", (400, 400), 20)                                 # a blackboard comes out light
     assert photo.clean(dark).getpixel((200, 200)) > 200
 
@@ -132,3 +132,46 @@ def test_the_app_opens_a_photo(tmp_path):
     finally:
         w.close()
         app.processEvents()
+
+
+def coloured_photo(path):
+    """Invented lines in colour, one white on a red band, on a cream page photographed with a shadow and a desk."""
+    doc = pymupdf.open()
+    p = doc.new_page(width=420, height=330)
+    p.draw_rect(p.rect, color=None, fill=(1, .95, .7))
+    lines = [("Bring your own gloves", (1, .85, 0), None), ("Seeds arrive next week", (1, .6, .1), None),
+             ("Members get free compost", (1, 1, 1), (.85, .1, .1)), ("Contact: plots@example.org", (0, 0, 0), None)]
+    for i, (t, colour, band) in enumerate(lines):
+        y = 60 + 60 * i
+        if band:
+            p.draw_rect(pymupdf.Rect(20, y - 26, 400, y + 10), color=None, fill=band)
+        p.insert_text((30, y), t, fontsize=18, color=colour)
+    img = Image.open(io.BytesIO(p.get_pixmap(dpi=300).tobytes("png"))).convert("RGB")
+    img = img.rotate(1.5, expand=True, fillcolor=(90, 80, 70))
+    w, h = img.size
+    light = Image.linear_gradient("L").resize((w, h)).rotate(90).point(lambda v: 90 + v * 165 // 255)
+    img = Image.composite(img, Image.new("RGB", (w, h), (40, 35, 30)), light).filter(ImageFilter.GaussianBlur(1.0))
+    img.save(path, "JPEG", quality=85)
+    return path, [t for t, _, _ in lines]
+
+
+@pytest.mark.ocr
+def test_coloured_writing_bands_and_an_email_are_all_read(tmp_path):
+    path, lines = coloured_photo(tmp_path / "c.jpg")
+    text = " ".join(photo.read_file(path).record.units[0].ocr_text.split())
+    assert [t for t in lines[:3] if t not in text] == []         # yellow, orange, and white on a red band
+    assert "Contact:" in text and "@example.org" in text           # the email line, kept (OCR may misread a letter)
+
+
+def test_the_cleaning_leaves_coloured_writing_dark_on_white():
+    img = Image.new("RGB", (1800, 1200), (255, 242, 180))                    # cream paper, not enlarged
+    for x0, colour in ((200, (255, 215, 0)), (800, (230, 30, 30))):          # yellow and red strokes
+        Image.Image.paste(img, colour, (x0, 560, x0 + 400, 576))
+    Image.Image.paste(img, (200, 20, 20), (0, 900, 1800, 1040))               # a red band
+    Image.Image.paste(img, (255, 255, 255), (600, 962, 1200, 978))            # white writing on it
+    out = photo.clean(img)
+    assert out.size == img.size
+    assert out.getpixel((400, 568)) < 80 and out.getpixel((1000, 568)) < 80  # both strokes dark
+    assert out.getpixel((100, 200)) > 200 and out.getpixel((100, 940)) > 200 # paper and band both white
+    assert out.getpixel((900, 970)) < 80                                      # white writing comes out dark
+    assert out.crop((0, 890, 1800, 910)).getextrema()[0] > 150                # no outline along the band's edge

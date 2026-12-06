@@ -175,3 +175,53 @@ def test_the_cleaning_leaves_coloured_writing_dark_on_white():
     assert out.getpixel((100, 200)) > 200 and out.getpixel((100, 940)) > 200 # paper and band both white
     assert out.getpixel((900, 970)) < 80                                      # white writing comes out dark
     assert out.crop((0, 890, 1800, 910)).getextrema()[0] > 150                # no outline along the band's edge
+
+
+def headline_photo(path, font):
+    """An invented headline in a very heavy font, white on a dark gradient, with a small line under it."""
+    from PIL import ImageDraw, ImageFont
+
+    img = Image.linear_gradient("L").rotate(90).resize((1600, 700))
+    img = Image.merge("RGB", [img.point(lambda v, a=a, b=b: a + (b - a) * v // 255) for a, b in ((10, 60), (20, 10),
+                                                                                                    (60, 90))])
+    d = ImageDraw.Draw(img)
+    d.text((80, 120), "240Hz GAMING", font=ImageFont.truetype(font, 150), fill="white")
+    d.text((90, 420), "Fast panel with quick response", font=ImageFont.truetype("arial.ttf", 56), fill="white")
+    img.save(path, "PNG")
+    return path
+
+
+@pytest.mark.ocr
+def test_a_heavy_headline_is_read_and_the_small_line_too(tmp_path):
+    font = "C:/Windows/Fonts/impact.ttf"
+    if not os.path.isfile(font):
+        pytest.skip("needs Windows' Impact font")
+    text = " ".join(photo.read_file(headline_photo(tmp_path / "h.png", font)).record.units[0].ocr_text.split())
+    assert "240Hz GAMING" in text and "Fast panel with quick response" in text
+
+
+def unit(*lines):
+    """A unit as the reader leaves it: one picture, lines (text, top, kept) a tenth of the page high."""
+    from types import SimpleNamespace
+
+    ls = [{"text": t, "bbox": [0.05, y, 0.9, y + 0.1], "kept": k} for t, y, k in lines]
+    return SimpleNamespace(ocr_layout=[{"picture": 0, "region": None, "blocks": [{"bbox": None, "lines": ls}]}],
+                           ocr_text="\n".join(t for t, _, k in lines if k), ocr_status="done",
+                           ocr_pictures=[{"picture": 0, "outcome": "read"}])
+
+
+def test_the_readings_merge_line_by_line():
+    u = unit(("eShay MATIN Fas GANING", 0.1, True), ("Fast panel with quick response", 0.5, True))
+    photo.merge(u, unit(("240Hz GAMING", 0.11, True), ("Fast panel wth", 0.5, True), ("Order today", 0.8, True)))
+    assert u.ocr_text.splitlines() == ["240Hz GAMING", "Fast panel with quick response", "Order today"]
+    same = unit(("Fast panel with quick response", 0.5, True))
+    photo.merge(same, unit(("Fast panel with quick response", 0.5, True)))
+    assert same.ocr_text == "Fast panel with quick response"          # read twice, shown once
+    empty = unit(("ooe ee", 0.3, False))
+    empty.ocr_text, empty.ocr_status, empty.ocr_pictures = None, "no_text", [{"picture": 0, "outcome": "no_text"}]
+    photo.merge(empty, unit(("240Hz GAMING", 0.3, True)))
+    assert (empty.ocr_text, empty.ocr_status, empty.ocr_pictures[0]["outcome"]) == ("240Hz GAMING", "done", "read")
+
+
+def test_the_score_prefers_real_words():
+    assert photo.score("240Hz GAMING") > photo.score("eShay MATIN Fas GANING") > photo.score("�� <o�o<�")

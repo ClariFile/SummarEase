@@ -49,7 +49,12 @@ EMPTY_SOURCE = (f"Open a document or a photo of a page ({FORMATS}), drop one her
                 "Nothing you paste is stored.")
 PASTED_PICTURE = "Pasted picture (not stored)"
 THEME_NAMES = {"system": "Match Windows", "light": "Light", "dark": "Dark"}
-FADE_IN_MS, FADE_OUT_MS = 150, 100     # the drop overlay: in a little slower than out
+# Motion (Emil Kowalski's rules): only what happens now and then fades, never what is pressed many times a day
+# (zoom, find, level, tabs); opacity only, on a strong ease-out, retargeted from where it is; exits faster than
+# entrances; none with Windows' animation effects off (Reduce motion).
+FADE_IN_MS, FADE_OUT_MS = 200, 140     # the drop overlay
+CONTENT_MS = 240                        # a new document's text, or a new summary, settling in
+DIALOG_MS = 200                         # Settings and Help opening (closing is at once)
 SETTINGS_NOTE = ("Kept on this computer only: appearance, text size and OCR. Nothing about your documents or what "
                  "you paste.")
 EMPTY_SUMMARY = "Open a document or paste text, then press Summarize."
@@ -156,6 +161,39 @@ def ease_out():
     curve = QEasingCurve(QEasingCurve.BezierSpline)
     curve.addCubicBezierSegment(QPointF(0.23, 1), QPointF(0.32, 1), QPointF(1, 1))
     return curve
+
+
+def fade_in(widget, ms):
+    """Bring a widget's content in from transparent: 0 to 1 on the ease-out, from where a running fade has got to.
+    The effect is taken off at the end, so the text is drawn directly again (crisp, and cheap to scroll)."""
+    anim = getattr(widget, "_fade", None)
+    if anim is not None:
+        anim.stop()
+    effect = widget.graphicsEffect()
+    if not isinstance(effect, QGraphicsOpacityEffect):
+        effect = QGraphicsOpacityEffect(widget)
+        effect.setOpacity(0.0)
+        widget.setGraphicsEffect(effect)
+    anim = widget._fade = QPropertyAnimation(effect, b"opacity", widget)
+    anim.setDuration(ms)
+    anim.setStartValue(effect.opacity())
+    anim.setEndValue(1.0)
+    anim.setEasingCurve(ease_out())
+    anim.finished.connect(lambda: (widget.setGraphicsEffect(None), setattr(widget, "_fade", None)))
+    anim.start()
+
+
+def open_dialog(dialog, motion):
+    """Show a modal dialog, fading in (DIALOG_MS) unless motion is off; it closes at once."""
+    if motion:
+        dialog.setWindowOpacity(0.0)
+        anim = QPropertyAnimation(dialog, b"windowOpacity", dialog)
+        anim.setDuration(DIALOG_MS)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(ease_out())
+        QTimer.singleShot(0, anim.start)       # once the dialog is on screen
+    return dialog.exec()
 
 
 def app_settings():
@@ -691,7 +729,7 @@ class MainWindow(QMainWindow):
             os.environ[ocr.SWITCH_ENV] = "off"
 
     def show_settings(self):
-        SettingsDialog(self).exec()
+        open_dialog(SettingsDialog(self), self.motion)
 
     def _placeholder(self, text):
         t = tk.THEMES[self.theme]
@@ -795,6 +833,8 @@ class MainWindow(QMainWindow):
         self.render_source()
         self.render_summary()
         self.refresh_summary_controls()
+        if self.motion:
+            fade_in(self.source_view, CONTENT_MS)
 
     def dragEnterEvent(self, e):
         """The overlay takes over: it says what a drop will do and receives it."""
@@ -955,7 +995,7 @@ class MainWindow(QMainWindow):
         state = ("available" if self.ocr_on else "switched off in Settings") if ocr.tessdata() else \
             "not installed, so text in pictures is listed as not read"
         box.setText(HELP.format(ocr=state, settings=escape(self.settings.fileName())))
-        box.exec()
+        open_dialog(box, self.motion)
 
     # -- source: find, zoom, links --------------------------------------------------------------------------------
     def focus_find(self):
@@ -1095,6 +1135,8 @@ class MainWindow(QMainWindow):
             self.summary, self.summary_state = value, "idle"
             self.details["summary"] = False
             self.render_summary()
+            if self.motion:
+                fade_in(self.summary_view, CONTENT_MS)
             log.info("summary %s by %s: %d lines, %d of %d words (budget %d), %.1f s", value.level, value.method,
                      len(value.lines), value.words, value.total, value.budget, seconds)
         else:

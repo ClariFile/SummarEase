@@ -13,13 +13,14 @@ import io
 from pathlib import Path
 
 import pymupdf
-from PIL import Image, ImageChops, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 from pillow_heif import register_heif_opener
 
 from .reader import READERS, read_document
 from .reader.common import ReadFailure, ReadResult, read_snapshot
 from .reader.pdf import _parse
-from .readmit import readmit
+from .reader.ocr import _EDGE_PUNCT, _wordlike
+from .readmit import readmit, structured
 
 register_heif_opener()
 
@@ -32,6 +33,8 @@ MIN_SIDE = 1200      # smaller pictures (screenshots, crops) are enlarged, up to
 BACKGROUND_SIDE = 200  # the background is measured on a copy about this many pixels on its short side
 MEDIANS = (5, 9)     # median windows, in pixels of that copy: about 2.5% and 4.5% of the short side. Each pixel's
                      # ink is its smaller distance: a band's edge, which only the larger window misreads, stays white
+THIN = 280            # the grey reading thins strokes by about 1/THIN of the short side on each side
+READ_AGAIN = ("done", "partial", "no_text")   # OCR ran: worth a second reading of the plain picture
 # ponytail: background by a local median and EXIF rotation only; no perspective correction (a page shot at a steep angle
 # reads worse) and no orientation detection for photos that lost their EXIF. Add OpenCV page detection and
 # Tesseract OSD if the owner's real photos show they matter. Bold strokes wider than half the median window
@@ -74,20 +77,23 @@ def _record(data):
         img.load()
     except Exception:       # damaged, truncated, too large (decompression-bomb guard) or not a picture
         raise ReadFailure("unreadable picture") from None
-    record = _parse(to_pdf(clean(img)))
+    img = prepare(img)
+    record = readmit(_parse(to_pdf(ink(img))))
+    if record.units[0].ocr_status in READ_AGAIN:
+        g = grey(img)
+        for again in (g, thin(g)):
+            merge(record.units[0], readmit(_parse(to_pdf(again))).units[0])
     record.format = "photo"
     record.metadata = {}    # the made-up PDF's own, not the photo's
     return record
 
 
 def clean(img):
-    """Upright, at most MAX_SIDE, small pictures enlarged, then writing as dark on plain white, whatever its colour.
+    return ink(prepare(img))
 
-    The background is measured, not assumed: a median over a small copy (it ignores the writing, which is the
-    minority of nearby pixels, whatever its colour) gives each place's paper colour, shadow and light included.
-    Each pixel's ink is how far it is from that colour, in the channel that differs most: black, blue, red or
-    yellow writing on white or coloured paper, and white writing on a coloured band, all come out dark on white,
-    and the desk around the page comes out white, as background."""
+
+def prepare(img):
+    """Upright, transparent parts white, RGB, at most MAX_SIDE, small pictures enlarged."""
     img = ImageOps.exif_transpose(img)
     if "A" in img.getbands() or "transparency" in img.info:     # transparent parts show as white, as on screen
         img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img.convert("RGBA"))
@@ -96,6 +102,31 @@ def clean(img):
     if max(img.size) < MIN_SIDE:        # screenshots and small crops: OCR wants letters about 20 px high
         k = min(3.0, MIN_SIDE / max(img.size))
         img = img.resize((round(img.width * k), round(img.height * k)), Image.Resampling.LANCZOS)
+    return img
+
+
+def grey(img):
+    """The second reading: the prepared picture in grey, stretched, dark text on light. It reads what ink() loses:
+    letters with strokes wider than the median window (big bold headlines), which ink() leaves hollow."""
+    g = ImageOps.autocontrast(img.convert("L"), cutoff=1)
+    return ImageOps.invert(g) if ImageStat.Stat(g).median[0] < 128 else g
+
+
+def thin(g):
+    """The third reading: grey()'s picture with its strokes thinned, which parts very heavy letters that touch (OCR
+    took "240Hz GAMING" in Impact for a picture until they were parted). It erases small text, which ink() reads;
+    less heavy headlines read better unthinned, in grey(), so both are read."""
+    return g.filter(ImageFilter.MaxFilter(2 * (min(g.size) // THIN) + 1))
+
+
+def ink(img):
+    """Writing as dark on plain white, whatever its colour, from a prepared picture.
+
+    The background is measured, not assumed: a median over a small copy (it ignores the writing, which is the
+    minority of nearby pixels, whatever its colour) gives each place's paper colour, shadow and light included.
+    Each pixel's ink is how far it is from that colour, in the channel that differs most: black, blue, red or
+    yellow writing on white or coloured paper, and white writing on a coloured band, all come out dark on white,
+    and the desk around the page comes out white, as background."""
     f = max(1, min(img.size) // BACKGROUND_SIDE)
     if min(img.size) // f < max(MEDIANS):
         return ImageOps.autocontrast(img.convert("L"), cutoff=1)
@@ -112,6 +143,46 @@ def clean(img):
             here = ImageChops.lighter(ImageChops.lighter(r, g), b)
             ink = here if ink is None else ImageChops.darker(ink, here)   # the closest background wins
     return ImageOps.invert(ImageOps.autocontrast(ink, cutoff=(0, 1)))
+
+
+def score(line):
+    """How much of a line reads as text: the characters of its word-like tokens (the reader's test, or a number,
+    email, web address or code) less those of the others. "240Hz GAMING" scores 11, "eShay MATIN Fas GANING" 9."""
+    return sum(len(t.strip(_EDGE_PUNCT)) * (1 if _wordlike(t) or structured(t) else -1) for t in line.split())
+
+
+def _overlap(a, b):
+    """Two lines in the same place: they share at least half the smaller one's height, and some width."""
+    if not a or not b:
+        return False
+    tall = min(a[3] - a[1], b[3] - b[1])
+    return min(a[3], b[3]) - max(a[1], b[1]) > tall / 2 and min(a[2], b[2]) > max(a[0], b[0])
+
+
+def merge(u, other):
+    """Put into u (the ink reading) the kept lines of other (the grey reading) that read better: a line where u kept
+    nothing, or one that scores above the kept lines it overlaps (which then go). u's order is kept; a line taken
+    from other goes before the first of u's lines that starts below it. u's text is rebuilt from the result."""
+    lines = [l for pic in u.ocr_layout or () for b in pic["blocks"] for l in b["lines"]]
+    added = 0
+    for t in (l for pic in other.ocr_layout or () for b in pic["blocks"] for l in b["lines"] if l.get("kept")):
+        rivals = [l for l in lines if l.get("kept") and _overlap(l["bbox"], t["bbox"])]
+        if any(_overlap(l["bbox"], t["bbox"]) and " ".join(l["text"].split()) == " ".join(t["text"].split())
+               for l in lines) or score(t["text"]) <= sum(score(l["text"]) for l in rivals):
+            continue
+        for l in rivals:
+            l["kept"] = False
+        below = next((i for i, l in enumerate(lines) if l["bbox"] and l["bbox"][1] > t["bbox"][1]), len(lines))
+        lines.insert(below, dict(t))
+        added += 1
+    if not added:
+        return
+    region = u.ocr_layout[0]["region"] if u.ocr_layout else None
+    u.ocr_layout = [{"picture": 0, "region": region, "blocks": [{"bbox": None, "lines": lines}]}]
+    u.ocr_text = "\n".join(" ".join(l["text"].split()) for l in lines if l.get("kept")) or None
+    if u.ocr_text and u.ocr_status == "no_text":
+        u.ocr_status = "done"
+        u.ocr_pictures = [dict(o, outcome="read") if o.get("outcome") == "no_text" else o for o in u.ocr_pictures or ()]
 
 
 def to_pdf(img):

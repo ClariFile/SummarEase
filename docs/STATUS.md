@@ -19,6 +19,17 @@
   desk read. Pictures under 1200 px are enlarged up to 3 times. Synthetic benchmark (invented pages, not an accuracy
   claim): lines read on 8 camera-style photos 65 → 78 of 80, on 8 screenshots 62 → 80. Tesseract's larger "best"
   English model was measured: no gain, twice as slow, not adopted.
+- **Heavy headlines (2026-12-06, the owner saw "240Hz Gaming" read as "eShay MATIN Fas GANING"):** a photo is
+  now read three times: the ink cleaning, the plain grey picture (strokes wider than the median window come out
+  hollow in the ink cleaning), and the grey picture with strokes thinned (very heavy letters that touch were taken
+  for a picture). The readings are merged line by line by position: a line replaces the lines it overlaps when more
+  of it reads as words (`photo.score`), and goes in where nothing was kept. Synthetic headlines (5 heavy fonts,
+  screenshot and photo): 9.2 → 25.2 of 30; camera photos and screenshots unchanged (78 and 80 of 80), no junk lines
+  added. A photo takes about 2.6 s instead of 0.8 s. Not an accuracy claim; the owner's failing picture is the
+  test that counts.
+- **Motion:** a new document's text and a new summary fade in (240 ms), Settings and Help fade in (200 ms) and
+  close at once, the drop overlay 200 ms in and 140 ms out; opacity only, strong ease-out, retargeted mid-fade,
+  nothing with Reduce motion. Zoom, find, the level box and tabs stay instant: they are used many times a day.
 - **Lines the junk filter dropped (`readmit.py`, owner's choice):** an OCR line the pinned reader's filter dropped
   comes back when every token is a word, number, email, web address or code and one is not a plain word, only in
   pictures where the filter kept text. Applies to photos and scanned PDFs; the text stays OCR. **Proposed upstream

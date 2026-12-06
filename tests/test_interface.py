@@ -131,3 +131,36 @@ def test_the_settings_button_and_ctrl_comma_open_settings(window, monkeypatch):
     window.settings_button.click()
     assert len(opened) == 1 and opened[0].windowTitle() == "Settings"
     assert app_module.SETTINGS_NOTE in [w.text() for w in opened[0].findChildren(type(window.hint))]
+
+
+def test_new_content_fades_in_and_the_fade_leaves_nothing_behind(window):
+    from PySide6.QtTest import QTest
+
+    from summarease.app import CONTENT_MS
+
+    window.motion = True
+    window.paste_text("Invented words that fade in.")
+    effect = window.source_view.graphicsEffect()
+    assert effect is not None and effect.opacity() < 1
+    window.paste_text("Other invented words, pasted mid-fade.")        # retargeted: one effect, not stacked
+    assert window.source_view.graphicsEffect() is effect
+    QTest.qWait(CONTENT_MS + 200)
+    assert window.source_view.graphicsEffect() is None                   # drawn directly again
+
+
+def test_with_reduce_motion_nothing_fades(window):
+    window.motion = False
+    window.paste_text("Invented words, shown at once.")
+    assert window.source_view.graphicsEffect() is None
+
+
+def test_frequent_actions_do_not_fade(window):
+    window.motion = True
+    window.paste_text("Invented words.")
+    from PySide6.QtTest import QTest
+    QTest.qWait(500)
+    window.set_zoom(1)                                                   # zoom, find, level: instant
+    window.find_field.setText("words")
+    window.find_after.click()
+    window.level.setCurrentIndex(0)
+    assert window.source_view.graphicsEffect() is None and window.summary_view.graphicsEffect() is None

@@ -79,6 +79,7 @@ SPACED = 1              # letter spacing of the pane captions
 READING_CHARS = 80      # a text line stops growing at about this many characters; the pane itself fills the window
 SUMMARY_SHARE = 0.55    # the Summary pane's share of the workspace at first, beside the extracted text alone
 THREE_SHARES = (0.34, 0.29, 0.37)   # Original, Extracted text and Summary at first, when the original is shown
+TWO_SHARES = (0.48, 0.52)          # Original and Summary, when the extracted text is not shown
 NARROW = 960            # below this window width, the panes become tabs
 WINDOW = (1440, 820)    # at most: a smaller screen gets a window that fits it
 MIN_WINDOW = (560, 480)

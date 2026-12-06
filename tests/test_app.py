@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from office_fixtures import make_docx, make_pptx  # noqa: E402
 from summarease import tokens  # noqa: E402
-from summarease.app import EMPTY_SOURCE, EMPTY_SUMMARY, ICON, READY_SUMMARY, MainWindow, style_sheet  # noqa: E402
+from summarease.app import EMPTY_SOURCE, EMPTY_SUMMARY, ICON, SUMMARIZING, MainWindow, style_sheet  # noqa: E402
 from summarease.readable import doc_words, words  # noqa: E402
 from summarease.reader import read_document  # noqa: E402
 from summarease.summarize import LEVEL_HINTS  # noqa: E402
@@ -34,6 +34,8 @@ def window():
     w = MainWindow()
     w.brief_on = False      # app tests use the fast extractive path; the AI brief has its own tests (test_brief.py)
     w.motion = False        # app tests check where things end up; the motion has its own tests below
+    w.show_text = True      # the Extracted text card, which most tests read; off by default (its own test)
+    w._layout_panes(force=True)
     w.show()
     app.processEvents()
     yield w
@@ -63,7 +65,7 @@ def test_the_window_opens_offline_and_empty(window):
     assert ICON.is_file() and not window.windowIcon().isNull()
     assert EMPTY_SOURCE in window.source_view.toPlainText()
     assert EMPTY_SUMMARY in window.summary_view.toPlainText()
-    assert not window.summarize_button.isEnabled() and not window.copy_button.isEnabled()
+    assert not window.copy_button.isEnabled() and not window.notice.isVisible()
 
 
 @pytest.mark.parametrize("make, name", [(make_docx, "a.docx"), (make_pptx, "a.pptx")])
@@ -100,21 +102,22 @@ def test_pasted_text_is_shown_summarized_and_never_stored(window, tmp_path, monk
     assert "quokka" not in caplog.text + "".join(capfd.readouterr())
 
 
-def test_changing_the_level_never_starts_work_or_clears_the_summary(window, tmp_path):
-    read_in(window, make_text_pdf(tmp_path / "t.pdf", pages=3))
-    assert READY_SUMMARY in window.summary_view.toPlainText()
-    summarize_in(window, "key")
+def test_a_document_is_summarized_at_once_and_again_when_the_level_changes(window, tmp_path):
+    window.level.setCurrentIndex(window.level.findData("key"))
+    window.open_file(make_text_pdf(tmp_path / "t.pdf", pages=3))
+    wait(lambda: window.source is not None)
+    assert window.summary_state == "working" and SUMMARIZING in window.summary_view.toPlainText()   # no button
+    wait(lambda: window.sum_job is None)
     shown = window.summary_view.toPlainText()
+    assert window.summary.level == "key" and window.summary_status.full.endswith(f"of {window.summary.total} words")
     window.level.setCurrentIndex(window.level.findData("detailed"))
-    assert window.sum_job is None and window.summary_view.toPlainText() == shown
-    assert window.notice.text() == "This is the Key points summary. Press Summarize for Detailed."
-    assert window.hint.text() == LEVEL_HINTS["detailed"]
-    window.start_summary()
     assert window.summary_state == "working" and window.summary_view.toPlainText() == shown   # last one stays
-    assert "Summarizing (Detailed)" in window.notice.text() and not window.summarize_button.isEnabled()
+    assert window.hint.text() == LEVEL_HINTS["detailed"] and window.summary_status.full == SUMMARIZING
     wait(lambda: window.sum_job is None)
     assert window.summary.level == "detailed" and window.summary_view.toPlainText() != shown
-    assert window.notice.text().startswith("Detailed:")
+    assert not window.notice.isVisible()                                # nothing to say: no line for it
+    window.level.activated.emit(window.level.currentIndex())            # the same level again: nothing to do
+    assert window.sum_job is None
 
 
 def test_a_failed_summary_says_why_and_keeps_the_last_one(window, tmp_path, monkeypatch):
@@ -126,6 +129,22 @@ def test_a_failed_summary_says_why_and_keeps_the_last_one(window, tmp_path, monk
     assert window.notice.text() == ("Couldn't summarize: it took longer than the time limit. "
                                     "The last summary is still shown.")
     assert window.notice.property("state") == "error"
+
+
+def test_without_the_extracted_text_there_are_two_cards_and_links_go_to_the_original(window, tmp_path):
+    window.show_text = False
+    window.resize(2000, 800)
+    window._layout_panes(force=True)
+    QApplication.processEvents()
+    assert window.original_pane.isVisible() and window.summary_pane.isVisible() and not window.source_pane.isVisible()
+    window.paste_text("Invented first sentence about rivers. A second invented sentence about bridges.")
+    wait(lambda: window.sum_job is None)
+    line = window.summary.lines[-1]
+    window.follow(QUrl(f"#l{line.id}"), "summary")
+    assert window.editor.textCursor().selectedText() == line.text      # found where it was typed
+    window.resize(700, 700)
+    QApplication.processEvents()
+    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == ["Original", "Summary"]
 
 
 def test_a_link_in_the_summary_scrolls_the_source_there(window, tmp_path):
@@ -232,15 +251,17 @@ def test_the_tab_order_follows_the_screen(window):
     window.find_field.setText("words")
     order, w = [], window.open_button
     w.setFocus()
-    for _ in range(17):
+    wait(lambda: window.sum_job is None)
+    for _ in range(19):
         order.append(w)
         w = w.nextInFocusChain()
         while not (w.focusPolicy() & 0x1) or not w.isVisibleTo(window) or not w.isEnabled():  # Tab skips these
             w = w.nextInFocusChain()
-    assert order[:16] == [window.open_button, window.settings_button, window.help_button, window.input_switch,
+    assert order[:18] == [window.open_button, window.settings_button, window.help_button, window.input_switch,
                           window.editor, window.paste_button, window.text_copy, window.text_clear,
                           window.source_copy, window.source_export, window.find_field, window.find_prev,
-                          window.find_after, window.source_view, window.level, window.summarize_button]
+                          window.find_after, window.source_view, window.copy_button, window.export_button,
+                          window.level, window.summary_view]
 
 
 def test_switching_the_theme_rebuilds_the_look_in_place_and_keeps_the_scroll_position(window):
@@ -364,12 +385,11 @@ def test_a_summary_of_the_last_document_never_lands_on_the_next(window, tmp_path
     Copy and Export stay off until B's own summary, and the same path with new bytes is read anew."""
     a = make_text_pdf(tmp_path / "a.pdf", pages=2)
     read_in(window, a)
-    window.start_summary()
-    assert window.sum_job is not None
+    job = window.sum_job                                                # A's summary, started at once
+    assert job is not None
     window.paste_text("A pasted note about something else entirely.\n\nIt has two paragraphs.")
-    assert window.sum_job is None and window.summary is None and window.summary_state == "idle"
-    QTest.qWait(300)                                                    # A's job would have answered by now
-    assert window.summary is None and not window.copy_button.isEnabled() and not window.export_button.isEnabled()
+    assert window.sum_job is not job and window.summary is None         # A's stopped; B's own started
+    assert not window.copy_button.isEnabled() and not window.export_button.isEnabled()
     summarize_in(window, "brief")
     assert window.summary is not None and "pasted note" in window.summary_view.toPlainText().casefold()
     read_in(window, a)                                                  # back to A: read again, no old summary
@@ -404,10 +424,9 @@ def test_typed_text_is_summarized_and_switching_back_restores_the_open_file(wind
     wait(lambda: window.page_job is None)
     assert window.input_switch.currentData() == "document" and window.source_kind == "file"
     window.input_switch.setCurrentIndex(window.input_switch.findData("text"))     # the person turns to Text
-    assert window.source is None and not window.summarize_button.isEnabled()     # nothing typed: nothing to do
+    assert window.source is None and window.summary is None                      # nothing typed: nothing to do
     window.editor.setPlainText("The invented river rose two metres. The bridge was closed for a day.")
-    assert window.summarize_button.isEnabled()
-    summarize_in(window, "key")                                                    # at once, without the pause
+    wait(lambda: window.summary is not None)                                       # summarized after the pause
     assert window.name == "Pasted text (not stored)" and "river rose" in window.summary_view.toPlainText()
     window.input_switch.setCurrentIndex(window.input_switch.findData("document"))
     assert window.name == "t.pdf" and window.page_job is None and sorted(window.pages) == [1, 2]   # not read again
@@ -424,7 +443,7 @@ def test_the_text_sides_paste_copy_and_clear(window):
     window.text_copy.click()
     assert QGuiApplication.clipboard().text() == "Invented words from the clipboard."
     window.text_clear.click()
-    assert window.editor.toPlainText() == "" and window.source is None and not window.summarize_button.isEnabled()
+    assert window.editor.toPlainText() == "" and window.source is None and window.summary is None
 
 
 def test_the_level_picker_answers_the_keyboard(window):

@@ -2,6 +2,23 @@
 
 2026-12-06 · decision record 1.0 (1.1 proposed)
 
+## Simpler window, automatic summaries, whole-sentence briefs (2026-12-06, owner's request)
+
+- **Asked:** the AI brief sometimes stopped mid-sentence; the window looked messy and should show only what people
+  want; the summarizing needed clear direction.
+- **Brief:** at a level's length the model now finishes the sentence under way (up to 80 more tokens) before it
+  stops; a brief still cut by that hard limit loses only its unfinished last sentence. The extractive lines are
+  unchanged.
+- **Two cards:** Original and Summary. The Extracted text card is off by default (owner: a testing aid, to be removed
+  later); Settings, Checking, shows it again. Links then go to the original's page, or select the line on the Text
+  side for pasted text.
+- **No Summarize button:** what is shown is summarized as soon as it is there (a file read, text pasted, or a pause
+  in typing), and again when another level is picked. The level picker's choices are equal width; the counts
+  ("4 lines · 77 of 706 words") moved to the Summary's header; the line under the picker appears only for a problem,
+  a missing brief, or a Copy/Export result. A first summary fades in; another level's replaces it at once.
+- **Checked:** full suite (203 passing; new tests for the brief's sentence ending and trim, automatic summaries, and
+  the two-card layout).
+
 ## Redesign: three boxes, a Text side, smooth motion (2026-12-06, owner's request)
 
 - **Asked:** the interface looked poor and unclear; pasted text should be summarized from the Original area with

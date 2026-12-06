@@ -158,9 +158,11 @@ def test_frequent_actions_do_not_fade(window):
     window.motion = True
     window.paste_text("Invented words.")
     from PySide6.QtTest import QTest
-    QTest.qWait(500)
+    wait(lambda: window.sum_job is None)
+    QTest.qWait(500)                                                     # the first summary's fade is over
     window.set_zoom(1)                                                   # zoom, find, level: instant
     window.find_field.setText("words")
     window.find_after.click()
     window.level.setCurrentIndex(0)
+    wait(lambda: window.sum_job is None)
     assert window.source_view.graphicsEffect() is None and window.summary_view.graphicsEffect() is None

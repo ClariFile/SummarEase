@@ -132,6 +132,25 @@ def test_the_process_reads_a_document_once_then_writes_each_level_from_it(served
         assert all(m[1] == rid for m in got)
 
 
+def test_past_its_length_a_brief_finishes_its_sentence_then_stops(served, monkeypatch):
+    send, until = served
+    monkeypatch.setattr(brief, "MAX_NEW", {"key": 5})
+    monkeypatch.setattr(FakeTok, "create_stream", lambda self: types.SimpleNamespace(
+        decode=lambda t: f" w{t}" + ("." if t % 4 == 0 else "")))         # a sentence ends every 4 words
+    FakeGenerator.words = 400
+    send(("prepare", 1, src_of()))
+    until("prepared")
+    send(("write", 1, 1, "key"))
+    text = "".join(m[2] for m in until("done") if m[0] == "chunk")
+    assert text == " w1 w2 w3 w4. w5 w6 w7 w8."                         # not cut at w5: on to the sentence's end
+
+
+def test_a_brief_cut_by_the_hard_limit_loses_only_its_unfinished_sentence():
+    assert brief.whole_sentences("It covers routing. It covers forwarding, with a focus on the role of the") ==         "It covers routing."
+    assert brief.whole_sentences("Version 3.5 is out.") == "Version 3.5 is out."
+    assert brief.whole_sentences("one unfinished thought") == "one unfinished thought"   # nothing else to show
+
+
 def test_a_new_document_or_cancel_stops_a_brief_being_written(served):
     send, until = served
     FakeGenerator.words = 400

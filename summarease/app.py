@@ -1,10 +1,11 @@
 """The SummarEase window. Run: python -m summarease.app
 
-A compact header (the app, the document's name, Open, Paste, Help, and Cancel while work runs), then the workspace:
-the Source pane (find, Copy and Export of the readable text, the text itself) and the Summary pane (the detail level,
-Summarize, Copy and Export), side by side and resizable, or as two tabs on a narrow window. Reading, summarizing and
-building an export run in worker processes (worker.py); the window polls them and is updated in place. Pasted text stays in memory (record C9). Logs carry counts and fixed reasons only: never document text or
-file names."""
+A header (the app, the document's name, Open file, Settings, Help, and Cancel while work runs), then two cards side by
+side, or as tabs on a narrow window: the Original (the file's pages, or a Text side to type or paste into) and the
+Summary (the detail level, Copy and Export), which follows what is shown without a button. Settings can add the
+Extracted text card between them, for checking. Reading, summarizing and building an export run in worker processes
+(worker.py); the window polls them and is updated in place. Pasted text stays in memory (record C9). Logs carry counts
+and fixed reasons only: never document text or file names."""
 import ctypes
 import logging
 import multiprocessing
@@ -74,20 +75,20 @@ MARK_MS = 200                           # a mark on the original's page fading i
 SPIN_MS = 900                           # one turn of the working indicator while pages are drawn
 TEXT_MS = 600                           # typing pauses this long before the text becomes what is summarized
 PASTED_TEXT = "Pasted text (not stored)"
-TEXT_HINT = "Type or paste text here, then press Summarize. It is kept in memory only, never stored."
+TEXT_HINT = "Type or paste text here. It is summarized when you pause, and kept in memory only, never stored."
 SETTINGS_NOTE = ("Kept on this computer only: appearance, text size and OCR. Nothing about your documents or what "
                  "you paste.")
-EMPTY_SUMMARY = "Open a file, or type or paste text on the Original's Text side, then press Summarize."
-READY_SUMMARY = "Choose a detail level, then press Summarize."
+EMPTY_SUMMARY = "Open a file or paste text. Its summary appears here."
+SUMMARIZING = "Summarizing…"
 log = logging.getLogger("summarease")
 HELP = """<p><b>SummarEase</b> summarizes documents and pasted text on this computer. It makes no network
 connections: nothing you open or paste leaves the computer.</p>
-<p>Three boxes: the <b>Original</b>, the <b>Extracted text</b> (the words SummarEase read, to check against the
-original) and the <b>Summary</b>. The Original has two sides: <b>Document</b>, the open file's pages, and <b>Text</b>,
-where you type or paste text. The side shown is what is summarized. Click in the extracted text, or a link in the
-summary, and the original shows that place, marked; the two scroll together. Word, PowerPoint and ODT files are drawn
-as pages by your installed Microsoft Office, from a temporary copy that is deleted afterwards; Office itself may go
-online, which SummarEase can't control.</p>
+<p>Two boxes: the <b>Original</b> and its <b>Summary</b>. The Original has two sides: <b>Document</b>, the open
+file's pages, and <b>Text</b>, where you type or paste text. The side shown is summarized as soon as it is there, and
+again when you choose another level. Click a line's reference in the summary and the original shows that place,
+marked. To check what was read, Settings can show the extracted text beside them. Word, PowerPoint and ODT files are
+drawn as pages by your installed Microsoft Office, from a temporary copy that is deleted afterwards; Office itself may
+go online, which SummarEase can't control.</p>
 <p>Every summary line is taken word for word from the document, with a link to where it is. The <b>AI brief</b> above
 it is written on this computer by a local model, from those lines, in its own words: it can occasionally rephrase
 inexactly, so the lines it used are one click away. Your documents are only read, never changed.
@@ -97,7 +98,7 @@ you choose, and never replaces a file.</p>
 picture can be pasted, and a file, picture or text dropped on the window; a pasted or dropped picture is read in
 memory and not stored.</p>
 <p>Settings (appearance, text size, OCR, the AI brief) are kept on this computer only, in {settings}.</p>
-<p><b>Keys</b><br>Ctrl+O open · Ctrl+V paste text (to the Text side) or a picture · Ctrl+, settings · Ctrl+F find in the extracted text · Enter / Shift+Enter next / previous
+<p><b>Keys</b><br>Ctrl+O open · Ctrl+V paste text (to the Text side) or a picture · Ctrl+, settings · Ctrl+F find in the extracted text (when shown) · Enter / Shift+Enter next / previous
 match<br>Ctrl+= / Ctrl+- / Ctrl+0 text size · Esc cancel the work in progress</p>
 <p><b>Licences</b><br>SummarEase is free software under the GNU Affero General Public License, version 3. It uses
 PyMuPDF (GNU AGPL 3), Qt for Python (PySide6, GNU LGPL 3), Tesseract OCR (Apache 2.0), RapidOCR with PaddleOCR's
@@ -269,6 +270,7 @@ class Segmented(QWidget):
     choice (SLIDE_MS, ease-out; at once with motion off). Mouse, or Left, Right, Home and End. It answers the few
     QComboBox calls the window uses (addItem, findData, currentData, setCurrentIndex, currentIndexChanged)."""
     currentIndexChanged = Signal(int)
+    activated = Signal(int)            # a choice clicked or keyed, even the current one
     INSET = tk.TIGHT - tk.HAIR         # between the track's edge and the pill
     HEIGHT = tk.CONTROL_TEXT + 2 * tk.RELATED   # as tall as a button
 
@@ -333,14 +335,16 @@ class Segmented(QWidget):
         return [fm.horizontalAdvance(text) + 2 * pad for text, _ in self.items]
 
     def sizeHint(self):
-        return QSize(sum(self._widths(tk.GROUP)) + 2 * self.INSET, self.HEIGHT)
+        return QSize(len(self.items) * max(self._widths(tk.GROUP), default=0) + 2 * self.INSET, self.HEIGHT)
 
     def minimumSizeHint(self):
         return QSize(sum(self._widths(tk.RELATED)) + 2 * self.INSET, self.HEIGHT)
 
     def _rects(self):
-        """Each choice's place: widths in proportion to their names, filling the track."""
+        """Each choice's place, filling the track: equal widths when every name fits, else in proportion to them."""
         widths = self._widths(tk.GROUP)
+        if len(widths) * max(widths, default=0) <= self.width() - 2 * self.INSET:
+            widths = [1] * len(widths)
         scale = (self.width() - 2 * self.INSET) / max(1, sum(widths))
         out, x = [], float(self.INSET)
         for w in widths:
@@ -387,6 +391,7 @@ class Segmented(QWidget):
         if e.button() == Qt.LeftButton and (i := self._at(e.position())) >= 0:
             self.setFocus(Qt.MouseFocusReason)
             self.setCurrentIndex(i)
+            self.activated.emit(i)
 
     def mouseMoveEvent(self, e):
         i = self._at(e.position())
@@ -405,6 +410,7 @@ class Segmented(QWidget):
             super().keyPressEvent(e)
         else:
             self.setCurrentIndex(max(0, min(last, target)))
+            self.activated.emit(self.index)
 
     def focusInEvent(self, e):
         super().focusInEvent(e)
@@ -575,6 +581,11 @@ class SettingsDialog(QDialog):
         self.brief.toggled.connect(lambda on: (win.set_brief(on), self.refresh()))
         self.brief_note = label("", "hint")
         self.brief_note.setWordWrap(True)
+        self.extracted = QCheckBox("Show the extracted text beside the summary")
+        self.extracted.setChecked(win.show_text)
+        self.extracted.toggled.connect(win.set_show_text)
+        extracted_note = label("The words SummarEase read, to check them against the original.", "hint")
+        extracted_note.setWordWrap(True)
         note = label(SETTINGS_NOTE, "hint")
         note.setWordWrap(True)
         close = QPushButton("Close")
@@ -608,6 +619,12 @@ class SettingsDialog(QDialog):
         brief_box.addWidget(self.brief)
         brief_box.addWidget(self.brief_note)
         grid.addLayout(brief_box, 3, 1)
+        grid.addWidget(label("Checking", "secondary"), 4, 0, Qt.AlignTop)
+        check_box = QVBoxLayout()
+        check_box.setSpacing(tk.TIGHT)
+        check_box.addWidget(self.extracted)
+        check_box.addWidget(extracted_note)
+        grid.addLayout(check_box, 4, 1)
         grid.setColumnStretch(1, 1)
         buttons = QHBoxLayout()
         buttons.addStretch()
@@ -1032,6 +1049,7 @@ class MainWindow(QMainWindow):
         self.theme_choice = choice if choice in THEME_NAMES else "system"
         self.ocr_on = self.settings.value("ocr", True, type=bool)
         self.brief_on = self.settings.value("brief", True, type=bool)
+        self.show_text = self.settings.value("extracted", False, type=bool)   # the Extracted text box: for checking
         if not self.ocr_on:
             os.environ[ocr.SWITCH_ENV] = "off"      # the workers inherit it: pictures are listed as not read
         self.motion = animations_enabled()
@@ -1216,9 +1234,9 @@ class MainWindow(QMainWindow):
             self.level.addItem(LEVEL_NAMES[key], key)
         self.level.setCurrentIndex(LEVELS.index(DEFAULT_LEVEL))
         self.level.currentIndexChanged.connect(self.refresh_summary_controls)
-        self.summarize_button = QPushButton("Summarize")
-        self.summarize_button.setObjectName("primary")
-        self.summarize_button.clicked.connect(self.start_summary)
+        self.level.currentIndexChanged.connect(self._auto_summary)
+        self.level.activated.connect(self._auto_summary)
+        self.summary_status = ElidedLabel("cardstatus")
         self.copy_button = QPushButton("Copy")
         self.copy_button.setAccessibleName("Copy the summary")
         self.copy_button.clicked.connect(self.copy_summary)
@@ -1231,12 +1249,9 @@ class MainWindow(QMainWindow):
         self.notice.setWordWrap(True)
         self.summary_view = ReadingView("Summary")
         self.summary_view.anchorClicked.connect(lambda url: self.follow(url, "summary"))
-        go = QHBoxLayout()
-        go.setSpacing(tk.GROUP)
-        go.addWidget(self.hint, 1)
-        go.addWidget(self.summarize_button, 0, Qt.AlignTop)
-        self.summary_pane = card("Summary", self.summary_view, right=[self.copy_button, self.export_button],
-                                 rows=[self.level, go, self.notice])
+        self.notice.hide()                  # shown only when it has something to say (say)
+        self.summary_pane = card("Summary", self.summary_view, self.summary_status,
+                                 right=[self.copy_button, self.export_button], rows=[self.level, self.hint, self.notice])
 
         # workspace: side by side, or tabs when narrow
         self.splitter = QSplitter(Qt.Horizontal)
@@ -1261,13 +1276,12 @@ class MainWindow(QMainWindow):
         page.setLayout(column)
         self.setCentralWidget(page)
         self.overlay = DropOverlay(self)
-        order = (self.cancel_button, self.open_button, self.settings_button, self.help_button,
+        self.focus_order = (self.cancel_button, self.open_button, self.settings_button, self.help_button,
                  self.input_switch, self.original_view, self.editor, self.paste_button, self.text_copy,
                  self.text_clear, self.source_copy, self.source_export, self.find_field, self.find_prev,
                  self.find_after, self.back_button, self.source_view, self.copy_button, self.export_button,
-                 self.level, self.summarize_button, self.summary_view)    # the screen's order
-        for a, b in zip(order, order[1:]):
-            QWidget.setTabOrder(a, b)
+                 self.level, self.summary_view)    # the screen's order
+        self._tab_order()
 
         QShortcut(QKeySequence.Paste, self, lambda: self.paste())
         QShortcut(QKeySequence("Ctrl+,"), self, self.show_settings)
@@ -1306,10 +1320,11 @@ class MainWindow(QMainWindow):
         panes = ((self.original_pane, "Original"), (self.source_pane, "Extracted text"), (self.summary_pane, "Summary"))
         for p, _ in panes:
             p.title.setVisible(not narrow)
+        shown = [(p, name) for p, name in panes if p is not self.source_pane or self.show_text]
         current = self.tabs.currentWidget()
         self.tabs.clear()
         if narrow:
-            for p, name in panes:
+            for p, name in shown:
                 self.tabs.addTab(p, name)
             if current is not None:
                 self.tabs.setCurrentWidget(current)
@@ -1317,11 +1332,20 @@ class MainWindow(QMainWindow):
         else:
             for p, _ in panes:
                 self.splitter.addWidget(p)
-                p.show()
+            self.source_pane.setVisible(self.show_text)
+            self.original_pane.show()
+            self.summary_pane.show()
+            shares = tk.THREE_SHARES if self.show_text else (tk.TWO_SHARES[0], 0, tk.TWO_SHARES[1])
             # once the splitter has its new width: sized now, the shares would be squeezed by the old one
-            QTimer.singleShot(0, lambda: self.splitter.setSizes([int(self.splitter.width() * s)
-                                                                 for s in tk.THREE_SHARES]))
+            QTimer.singleShot(0, lambda: self.splitter.setSizes([int(self.splitter.width() * s) for s in shares]))
             self.stack.setCurrentWidget(self.splitter)
+        self._tab_order()
+
+    def _tab_order(self):
+        """Tab follows the screen. Set again after the cards move: moving them resets Qt's order."""
+        order = getattr(self, "focus_order", ())
+        for a, b in zip(order, order[1:]):
+            QWidget.setTabOrder(a, b)
 
     def apply_theme(self, name=None):
         """Use "light", "dark" or (None) Windows' setting: the style sheet, the palette and both texts are rebuilt,
@@ -1369,6 +1393,12 @@ class MainWindow(QMainWindow):
                 self.summary.brief_text = ""
         self.render_summary(keep_scroll=True)
         self.refresh_summary_controls()
+
+    def set_show_text(self, on):
+        """Show or hide the Extracted text box, from Settings: applied now and kept."""
+        self.show_text = on
+        self.settings.setValue("extracted", on)
+        self._layout_panes(force=True)
 
     def _prepare_brief(self):
         """Give the engine this document to read, in the background, if the brief is on and not yet given."""
@@ -1422,7 +1452,7 @@ class MainWindow(QMainWindow):
             html = present.to_html(s, tk.THEMES[self.theme], self.details["summary"], self.brief_open,
                                    self.shown_status)
         else:
-            streaming, html = False, self._placeholder(READY_SUMMARY if self.source else EMPTY_SUMMARY)
+            streaming, html = False, self._placeholder(SUMMARIZING if self.source else EMPTY_SUMMARY)
         self.summary_view.set_html(html, keep_scroll)
         if streaming:
             c = self.summary_view.document().find(BRIEF_MARK)
@@ -1579,8 +1609,6 @@ class MainWindow(QMainWindow):
         self.text_copy.setEnabled(bool(n))
         self.text_clear.setEnabled(bool(self.editor.toPlainText()))
         self.text_timer.start()
-        self.summarize_button.setEnabled(self.summary_state != "working" and
-                                         (bool(n) if self._text_side() else self.source is not None))
 
     def _text_settled(self):
         """Typing paused (or text was pasted): the text becomes what is summarized, if the Text side is shown."""
@@ -1651,6 +1679,7 @@ class MainWindow(QMainWindow):
         self.refresh_summary_controls()
         if self.motion and blocks:
             fade_in(self.source_view, CONTENT_MS)
+        self._auto_summary()
 
     def _matching(self):
         """The extracted text is the open file's, whose pages the Original card holds: places can be matched."""
@@ -1795,42 +1824,52 @@ class MainWindow(QMainWindow):
         return self.level.currentData()
 
     def refresh_summary_controls(self):
-        """The level's one-line explanation, the buttons, and the notice for the summary's state. Changing the
-        level only changes this: it never starts work and never clears the summary shown."""
+        """The level's one-line explanation, the summary's counts in its header, and a line below the picker only
+        when there is something to say: a problem, or why there is no brief."""
         level = self.chosen_level()
         self.hint.setText(LEVEL_HINTS[level])
-        ready = bool(self.editor.toPlainText().strip()) if self._text_side() else self.source is not None
-        self.summarize_button.setEnabled(ready and self.summary_state != "working")
         self.refresh_buttons()
-        state = self.summary_state
+        state, s = self.summary_state, self.summary
         if state == "working":
-            text = f"Summarizing ({LEVEL_NAMES[self.working_level]})…" + (" The last summary stays until it is ready."
-                                                                         if self.summary else "")
-        elif state == "error":
-            text = f"Couldn't summarize: {self.error}." + (" The last summary is still shown." if self.summary else "")
-        elif self.summary and self.summary.level != level:
-            text = (f"This is the {LEVEL_NAMES[self.summary.level]} summary. "
-                    f"Press Summarize for {LEVEL_NAMES[level]}.")
-        elif self.summary and self.brief_rid is not None:
-            text = f"Writing the AI brief ({LEVEL_NAMES[self.summary.level]}). The lines are ready below it."
-        elif self.summary and self.summary.empty and not self.summary.brief_text:
-            text = f"{LEVEL_NAMES[self.summary.level]}: no lines. The summary says why."
-        elif self.summary:
-            n = len(self.summary.lines)
-            text = (f"{LEVEL_NAMES[self.summary.level]}: {n} line{'s' * (n != 1)}, {self.summary.words} of "
-                    f"{self.summary.total} words.")
-            if self.summary.brief_text:
-                text += " The AI brief above them is in its own words."
-            elif self.brief_problem:
-                text += f" No AI brief: {self.brief_problem}."
-            elif self.brief_on and self.brief_lines == []:
-                text += " No AI brief: there are no lines to write one from."
+            self.summary_status.setText(SUMMARIZING)
+        elif s and not s.empty:
+            n = len(s.lines)
+            self.summary_status.setText(f"{n} line{'s' * (n != 1)} · {s.words} of {s.total} words")
+        else:
+            self.summary_status.setText("")
+        if state == "error":
+            text = f"Couldn't summarize: {self.error}." + (" The last summary is still shown." if s else "")
+        elif s and self.brief_problem:
+            text = f"No AI brief: {self.brief_problem}."
+        elif s and s.empty and not s.brief_text:
+            text = f"{LEVEL_NAMES[s.level]}: no lines. The summary says why."
         else:
             text = ""
+        self.say(text, "error" if state == "error" else "")
+
+    def say(self, text, state=""):
+        """The line under the level picker: hidden when there is nothing to say."""
         self.notice.setText(text)
-        self.notice.setProperty("state", "error" if state == "error" else "")
-        self.notice.style().unpolish(self.notice)
-        self.notice.style().polish(self.notice)
+        self.notice.setVisible(bool(text))
+        if self.notice.property("state") != state:
+            self.notice.setProperty("state", state)
+            self.notice.style().unpolish(self.notice)
+            self.notice.style().polish(self.notice)
+
+    def _auto_summary(self, *_):
+        """Summarize what is shown at the chosen level, as soon as there is something to summarize or the level
+        changes: no button to press. Nothing is done if that summary is shown or under way."""
+        if not self.source:
+            return
+        level = self.chosen_level()
+        if self.sum_job:
+            if self.working_level == level:
+                return
+            self.sum_job.cancel()
+            self.sum_job, self.summary_state = None, "idle"
+        elif self.summary and self.summary.level == level and self.summary_state != "error":
+            return
+        self.start_summary()
 
     def start_summary(self):
         if self._text_side():
@@ -1847,7 +1886,7 @@ class MainWindow(QMainWindow):
     def copy_summary(self):
         if self.summary:
             QGuiApplication.clipboard().setText(present.as_text(self.summary))
-            self.notice.setText(f"Copied the {LEVEL_NAMES[self.summary.level]} summary.")
+            self.say(f"Copied the {LEVEL_NAMES[self.summary.level]} summary.")
 
     def copy_source(self):
         """The readable text, as shown (record C5, C6), with SummarEase's marks: OCR, notes, what couldn't be read."""
@@ -1883,7 +1922,7 @@ class MainWindow(QMainWindow):
         self.cancel_button.setVisible(any((self.read_job, self.sum_job, self.export_job)) or self.brief_rid is not None)
 
     def tell(self, what, text):
-        (self.notice if what == "summary" else self.source_status).setText(text)
+        self.say(text) if what == "summary" else self.source_status.setText(text)
 
     def export_to(self, path, what="summary"):
         """Build and check a new file in a worker (the window stays responsive), then save it here: a taken name
@@ -1929,14 +1968,15 @@ class MainWindow(QMainWindow):
             self.sum_job = None
             self.summary_state = "idle"
             self.refresh_summary_controls()
-            self.notice.setText("Stopped." + (" The last summary is still shown." if self.summary else ""))
+            self.say("Stopped. Click a level to summarize again." if not self.summary else
+                     "Stopped. The last summary is still shown.")
         if self.brief_rid is not None:      # a brief cut short could mislead: it goes, the lines stay
             self.engine.cancel()
             self.brief_rid = None
             if self.summary:
                 self.summary.brief_text = ""
             self.render_summary(keep_scroll=True)
-            self.notice.setText("Stopped the AI brief. The lines are shown.")
+            self.say("Stopped the AI brief. The lines are shown.")
         if self.export_job:
             self.export_job.cancel()
             what = self.exporting[1]
@@ -1955,6 +1995,8 @@ class MainWindow(QMainWindow):
 
     # -- source: find, zoom, links --------------------------------------------------------------------------------
     def focus_find(self):
+        if not self.show_text:
+            return
         if self.narrow:
             self.tabs.setCurrentWidget(self.source_pane)
         self.find_field.setFocus()
@@ -2026,6 +2068,14 @@ class MainWindow(QMainWindow):
         view.ensureCursorVisible()
         return True
 
+    def show_in_editor(self, line):
+        """A summary line of typed or pasted text, selected where it is on the Text side."""
+        words = r"\s+".join(QRegularExpression.escape(w) for w in line.text.split())
+        found = self.editor.document().find(QRegularExpression(words, QRegularExpression.UseUnicodePropertiesOption))
+        if not found.isNull():
+            self.editor.setTextCursor(found)
+            self.editor.centerCursor()
+
     def back_to_summary(self):
         if self.narrow:
             self.tabs.setCurrentWidget(self.summary_pane)
@@ -2049,13 +2099,16 @@ class MainWindow(QMainWindow):
         if not anchor.startswith(("#u", "#l")):
             return
         if self.narrow:
-            self.tabs.setCurrentWidget(self.source_pane)
-        if where == "summary":
+            self.tabs.setCurrentWidget(self.source_pane if self.show_text else self.original_pane)
+        if where == "summary" and self.show_text:
             self.return_to = self.summary_view.verticalScrollBar().value()
             self.back_button.show()
         lines = (self.summary.lines + self.summary.brief_lines) if self.summary else []
         line = next((l for l in lines if f"#l{l.id}" == anchor), None)
         unit = line.unit if line else int(anchor[2:]) if anchor[2:].isdigit() else None
+        if line and self.source_kind == "text" and not self.show_text:
+            self.show_in_editor(line)
+            return
         if line:
             found = self._glide_source(lambda: self.show_line(line))
             if found and self.show_in_original():
@@ -2125,6 +2178,7 @@ class MainWindow(QMainWindow):
     def _summary_done(self, outcome, seconds):
         state, value = outcome
         if state == "ok":
+            first = self.summary is None        # a first summary fades in; another level's simply replaces it
             self.summary, self.summary_state = value, "idle"
             value.brief_lines = self.brief_lines or []
             self.details["summary"] = False
@@ -2132,7 +2186,7 @@ class MainWindow(QMainWindow):
             self.brief_rid, self.brief_shown = None, 0
             self._write_brief()
             self.render_summary()
-            if self.motion:
+            if self.motion and first:
                 fade_in(self.summary_view, CONTENT_MS)
             log.info("summary %s by %s: %d lines, %d of %d words (budget %d), %.1f s", value.level, value.method,
                      len(value.lines), value.words, value.total, value.budget, seconds)
@@ -2174,7 +2228,7 @@ class MainWindow(QMainWindow):
             self.brief_rid = None
             self.brief_dirty = True
             if self.summary:
-                self.summary.brief_text = self.summary.brief_text.rstrip()
+                self.summary.brief_text = brief.whole_sentences(self.summary.brief_text)
                 log.info("AI brief %s: %d words from %d lines, %.1f s", self.summary.level,
                          len(self.summary.brief_text.split()), len(self.summary.brief_lines),
                          time.monotonic() - self.brief_started)

@@ -46,7 +46,8 @@ SYSTEM = ("You are a careful summarizer. Rewrite the given points into a brief i
 LENGTH = {"brief": "one or two sentences", "key": "a short paragraph of 3 to 4 sentences",
           "detailed": "a few short paragraphs, one per section", "comprehensive": "a thorough summary of several "
           "paragraphs that covers every section"}
-MAX_NEW = {"brief": 100, "key": 220, "detailed": 420, "comprehensive": 640}   # tokens written, at most, per level
+MAX_NEW = {"brief": 100, "key": 220, "detailed": 420, "comprehensive": 640}   # tokens per level, then the
+TAIL = 80               # sentence under way is finished, within this many more; past that, it is cut (whole_sentences)
 SUFFIX_ROOM = 64        # tokens for the level's instruction after the document's lines
 CHUNK = 64              # the lines are read in chunks, so a new document can interrupt the reading
 PREPARE_LIMIT = 180     # seconds to check and load the model and read a document's lines
@@ -88,6 +89,19 @@ def engine():
 
     model = og.Model(str(MODELS))
     return model, og.Tokenizer(model)
+
+
+ENDS = (".", "!", "?", ".\"", "!\"", "?\"", ".)", ".”")
+
+
+def whole_sentences(text):
+    """The brief without an unfinished last sentence (one cut by the hard limit), unless that is all there is."""
+    text = text.rstrip()
+    if text.endswith(ENDS):
+        return text
+    cut = max(text.rfind(e + " ") for e in (".", "!", "?"))
+    cut = max(cut, text.rfind(chr(10)))
+    return text[:cut + 1].rstrip() if cut > 0 else text
 
 
 def prefix_for(lines):
@@ -141,7 +155,8 @@ def serve(conn):
                 conn.send(("lines", doc_id, lines))
                 ids = tok.encode(prefix_for(lines)) if lines else []
                 params = og.GeneratorParams(model)
-                params.set_search_options(max_length=len(ids) + SUFFIX_ROOM + max(MAX_NEW.values()), do_sample=False)
+                params.set_search_options(max_length=len(ids) + SUFFIX_ROOM + max(MAX_NEW.values()) + TAIL,
+                                          do_sample=False)
                 g = og.Generator(model, params)
                 for i in range(0, len(ids), CHUNK):
                     g.append_tokens(ids[i:i + CHUNK])
@@ -157,13 +172,17 @@ def serve(conn):
                     continue
                 gen.rewind_to(size)
                 gen.append_tokens(tok.encode(suffix_for(level)))
-                stream, n = tok.create_stream(), 0
-                while not gen.is_done() and n < MAX_NEW.get(level, MAX_NEW["key"]):
+                stream, n, last = tok.create_stream(), 0, ""
+                limit = MAX_NEW.get(level, MAX_NEW["key"])
+                while not gen.is_done() and n < limit + TAIL:
                     gen.generate_next_token()
                     n += 1
                     piece = stream.decode(gen.get_next_tokens()[0])
+                    if n > limit and piece[:1].isspace() and last.rstrip().endswith(ENDS):
+                        break               # past the level's length: stop where a sentence has ended
                     if piece:
                         conn.send(("chunk", rid, piece))
+                        last = (last + piece)[-8:]
                     if interrupted(("prepare", "write", "cancel", "stop")):
                         break
                 conn.send(("done", rid))

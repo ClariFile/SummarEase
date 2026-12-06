@@ -172,6 +172,18 @@ def test_the_picture_is_uprighted_whitened_and_bounded_not_enlarged():
     assert photo.prepare(Image.open(buf)).size == (200, 400)
 
 
+@pytest.fixture(autouse=True)
+def _fresh_ocr_cache():
+    """available() caches whether the models are present and intact; clear it around each test, so one test's
+    monkeypatched MODELS never leaks into the next."""
+    from summarease import picture_ocr
+
+    cached = picture_ocr.available          # the real cached function, even if a test monkeypatches the attribute
+    cached.cache_clear()
+    yield
+    cached.cache_clear()
+
+
 class FakeEngine:
     """What RapidOCR returns: boxes (four corners each), texts and confidences."""
     def __init__(self, lines):
@@ -225,17 +237,72 @@ def test_without_the_models_pictures_are_said_to_be_unread(monkeypatch):
     assert from_record(rec)[0].kind == "gaps"
 
 
-def test_an_engine_failure_is_said_and_names_no_text(monkeypatch):
+def test_an_engine_failure_is_said_and_names_no_text(monkeypatch, caplog):
+    import logging
+
     from summarease import picture_ocr
 
-    def broken():
+    def broken(img):
         raise RuntimeError("secret words from the page")
 
     monkeypatch.delenv("CLASSIFILE_OCR", raising=False)
     monkeypatch.setattr(picture_ocr, "available", lambda: True)
     monkeypatch.setattr(picture_ocr, "engine", lambda: broken)
-    u = photo.read_bytes(png(Image.new("RGB", (400, 300), "white"))).record.units[0]
+    with caplog.at_level(logging.DEBUG, logger="summarease"):
+        u = photo.read_bytes(png(Image.new("RGB", (400, 300), "white"))).record.units[0]
     assert u.ocr_status == "failed" and u.ocr_pictures[0]["outcome"] == "engine_failed"
+    assert "secret words from the page" not in caplog.text and "RuntimeError" in caplog.text   # type only
+
+
+def test_no_ocr_text_reaches_the_logs(monkeypatch, caplog):
+    """What the picture said must never be in a log line (record rule 8), read or failed."""
+    import logging
+
+    lines = [("Confidential invented sentence alpha", 0.95), ("Faint invented phrase beta", 0.2)]
+    with caplog.at_level(logging.DEBUG, logger="summarease"):
+        read_with(monkeypatch, lines)
+    for word in ("Confidential", "alpha", "Faint", "beta"):
+        assert word not in caplog.text
+
+
+@pytest.mark.ocr
+def test_the_models_are_verified_and_a_tampered_model_is_refused(monkeypatch, tmp_path):
+    import shutil
+
+    from summarease import picture_ocr
+
+    assert picture_ocr.available()                       # the models fetched at setup are present and intact
+    shutil.copytree(picture_ocr.MODELS, tmp_path / "ocr")
+    rec = tmp_path / "ocr" / picture_ocr.FILES["Rec"]
+    data = bytearray(rec.read_bytes())
+    data[1000] ^= 0xFF                                    # one byte changed: the recogniser no longer matches
+    rec.write_bytes(bytes(data))
+    monkeypatch.setattr(picture_ocr, "MODELS", tmp_path / "ocr")
+    monkeypatch.delenv("CLASSIFILE_OCR", raising=False)
+    picture_ocr.available.cache_clear()                  # MODELS just changed
+    assert not picture_ocr.available()                   # refused, not run
+    u = photo.read_bytes(png(Image.new("RGB", (400, 300), "white"))).record.units[0]
+    assert u.ocr_status == "unavailable"
+
+
+@pytest.mark.ocr
+def test_ocr_reads_with_the_network_unreachable(monkeypatch):
+    """The models are given by path and verified; reading never touches the network (record C2)."""
+    import socket
+
+    from PIL import ImageDraw
+
+    def no_network(*a, **k):
+        raise AssertionError("OCR tried to use the network")
+
+    for name in ("connect", "connect_ex"):
+        monkeypatch.setattr(socket.socket, name, no_network)
+    monkeypatch.setattr(socket, "create_connection", no_network)
+    monkeypatch.delenv("CLASSIFILE_OCR", raising=False)
+    img = Image.new("RGB", (520, 140), "white")
+    ImageDraw.Draw(img).text((20, 45), "Offline invented words", fill="black", font_size=44)
+    text = photo.read_bytes(png(img)).record.units[0].ocr_text or ""
+    assert "invented" in text.lower()
 
 
 def test_the_readers_own_ocr_switch_is_left_as_it_was(monkeypatch, tmp_path):

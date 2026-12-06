@@ -1,6 +1,6 @@
 # Decision Record — SummarEase
 
-Version 0.7 · 2026-12-06
+Version 0.8 · 2026-12-06
 
 **Status:** authoritative. Only the owner can change it. Every change goes in the changelog at the end.
 Confirmed entries come from ClassiFile's decision record (A11) and the owner's decisions. Proposals are kept apart
@@ -100,6 +100,9 @@ by RapidOCR (PaddleOCR's detector and English recogniser, PP-OCRv5, on ONNX Runt
 - Allowed as an ML library under the project rules: rapidocr, onnxruntime and opencv-python-headless, with their
   own requirements. Licences: Apache 2.0, MIT and BSD, compatible with AGPL-3.0.
 - The models are fetched once at setup and given to the engine by path; normal use never downloads (C2).
+- The models are public, not secret (Apache 2.0): they are not hidden or obfuscated, which a desktop app cannot
+  do and which would fight the AGPL. Their bytes are checked against a known SHA-256 at load (integrity, not
+  secrecy): a tampered or swapped model is refused and pictures are then said to be unread (C8).
 - Its text is OCR text everywhere (C12). Lines it is unsure of, or that the junk filter drops, are not shown and
   are said to be unread (C8).
 - Scanned PDFs keep Tesseract through the copied reader. Using RapidOCR there would be a proposal upstream to
@@ -137,3 +140,7 @@ by RapidOCR (PaddleOCR's detector and English recogniser, PP-OCRv5, on ONNX Runt
   with the models fetched once at setup; scanned PDFs keep Tesseract. New dependencies rapidocr, onnxruntime and
   opencv-python-headless approved after a trial. Written by the agent at the owner's explicit request; authorized
   by the owner.
+- **0.8 (2026-12-06):** C15: the picture-OCR models are checked against a known SHA-256 at load; a tampered or
+  swapped model is refused and pictures are said to be unread. Recorded that the models are public, not hidden
+  (obfuscation is not possible on a desktop app and would fight the AGPL). Written by the agent at the owner's
+  explicit request; authorized by the owner.

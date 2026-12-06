@@ -23,6 +23,13 @@
   against Tesseract's best pipeline here (cleaning, three readings merged) at 71, 78 and 80; the owner's own photo
   of a screen, which Tesseract misread (a logo sticker, times, "0 credits"), reads right except "%", read as "96".
   That Tesseract pipeline was removed. About 1 to 3 s a photo.
+- **OCR hardening (2026-12-06, record 0.8, owner's choice):** each model's bytes are checked against a known
+  SHA-256 (`picture_ocr.DIGESTS`) at load; a tampered or swapped model is refused (a warning names the file, no
+  secrets) and pictures are said to be unread. Tests lock in two standing rules: OCR reads with the network made
+  unreachable (C2), and no OCR'd text reaches the logs on the read or the failure path (rule 8). No obfuscation:
+  the models are public (Apache 2.0), a desktop app cannot hide them, and it would fight the AGPL — the owner asked
+  for this and was told so. Two engines remain by input: RapidOCR for pictures, Tesseract for scanned PDFs through
+  the pinned reader; "PaddleOCR" is the author of RapidOCR's models, not a third engine.
 - **Motion:** a new document's text and a new summary fade in (240 ms), Settings and Help fade in (200 ms) and
   close at once, the drop overlay 200 ms in and 140 ms out; opacity only, strong ease-out, retargeted mid-fade,
   nothing with Reduce motion. Zoom, find, the level box and tabs stay instant: they are used many times a day.

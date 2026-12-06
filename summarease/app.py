@@ -662,6 +662,19 @@ class SettingsDialog(QDialog):
             else "Off: summaries are shown as lines from the document only.")
 
 
+def exam_sections(summary):
+    """The summary's lines as [(heading, [texts])], in order: an Exam brief is written one section at a time."""
+    out = []
+    for l in summary.lines:
+        if l.kind == "heading":
+            out.append((l.text, []))
+        else:
+            if not out:
+                out.append((None, []))
+            out[-1][1].append(l.text)
+    return out
+
+
 def ocr_installed():
     """Either engine: RapidOCR's models (photos, pasted pictures) or Tesseract (scanned PDFs, through the reader)."""
     return picture_ocr.available() or ocr.tessdata() is not None
@@ -1054,6 +1067,7 @@ class MainWindow(QMainWindow):
         style = self.settings.value("brief_style", "casual")
         self.brief_style = style if style in present.STYLE_NAMES else "casual"   # casual, or exam: the document's wording
         self.brief_copied = False
+        self.brief_written = None       # the style of the brief shown (Summarize may be pressed for another)
         if not self.ocr_on:
             os.environ[ocr.SWITCH_ENV] = "off"      # the workers inherit it: pictures are listed as not read
         self.motion = animations_enabled()
@@ -1238,9 +1252,10 @@ class MainWindow(QMainWindow):
             self.level.addItem(LEVEL_NAMES[key], key)
         self.level.setCurrentIndex(LEVELS.index(DEFAULT_LEVEL))
         self.level.currentIndexChanged.connect(self.refresh_summary_controls)
-        self.level.currentIndexChanged.connect(self._auto_summary)
-        self.level.activated.connect(self._auto_summary)
         self.summary_status = ElidedLabel("cardstatus")
+        self.summarize_button = QPushButton("Summarize")
+        self.summarize_button.setObjectName("primary")
+        self.summarize_button.clicked.connect(self.start_summary)
         self.copy_button = QPushButton("Copy")
         self.copy_button.setAccessibleName("Copy the summary")
         self.copy_button.clicked.connect(self.copy_summary)
@@ -1266,6 +1281,8 @@ class MainWindow(QMainWindow):
         meaning = QHBoxLayout()
         meaning.setSpacing(tk.RELATED)
         meaning.addWidget(self.hint, 1)
+        meaning.addWidget(self.summarize_button)
+        meaning.addSpacing(tk.GROUP)
         meaning.addWidget(self.style_label)
         meaning.addWidget(self.style_switch)
         self.summary_pane = card("Summary", self.summary_view, self.summary_status,
@@ -1298,7 +1315,7 @@ class MainWindow(QMainWindow):
                  self.input_switch, self.original_view, self.editor, self.paste_button, self.text_copy,
                  self.text_clear, self.source_copy, self.source_export, self.find_field, self.find_prev,
                  self.find_after, self.back_button, self.source_view, self.copy_button, self.export_button,
-                 self.level, self.style_switch, self.summary_view)    # the screen's order
+                 self.level, self.summarize_button, self.style_switch, self.summary_view)    # the screen's order
         self._tab_order()
 
         QShortcut(QKeySequence.Paste, self, lambda: self.paste())
@@ -1427,8 +1444,9 @@ class MainWindow(QMainWindow):
         self.style_switch.setVisible(on)
 
     def _prepare_brief(self):
-        """Give the engine this document to read, in the background, if the brief is on and not yet given."""
-        if self.brief_on and self.source is not None and brief.installed() and \
+        """Give the engine this document to read, in the background, if the brief is on and not yet given. Exam needs
+        no reading: it is written from the summary's own lines."""
+        if self.brief_on and self.brief_style != "exam" and self.source is not None and brief.installed() and \
                 (self.engine.proc is None or self.brief_sent != self.doc_id):
             self.engine.prepare(self.doc_id, self.source)
             self.brief_sent, self.brief_ready = self.doc_id, None
@@ -1476,7 +1494,7 @@ class MainWindow(QMainWindow):
             if streaming:
                 s = replace(s, brief_text=s.brief_text[:self.brief_shown] + BRIEF_MARK)
             html = present.to_html(s, tk.THEMES[self.theme], self.details["summary"], self.brief_open,
-                                   self.shown_status, self.brief_style, self.brief_copied)
+                                   self.shown_status, self.brief_written, self.brief_copied)
         else:
             streaming, html = False, self._placeholder(SUMMARIZING if self.source else EMPTY_SUMMARY)
         self.summary_view.set_html(html, keep_scroll)
@@ -1855,6 +1873,11 @@ class MainWindow(QMainWindow):
         level = self.chosen_level()
         self.hint.setText(LEVEL_HINTS[level])
         self.refresh_buttons()
+        shown = bool(self.summary) and self.summary.level == level and (
+            self.style_switch.isHidden() or self.brief_written == self.brief_style)
+        self.summarize_button.setText("Re-summarize" if shown else "Summarize")
+        ready = bool(self.editor.toPlainText().strip()) if self._text_side() else self.source is not None
+        self.summarize_button.setEnabled(ready and self.summary_state != "working")
         state, s = self.summary_state, self.summary
         if state == "working":
             self.summary_status.setText(SUMMARIZING)
@@ -1919,8 +1942,10 @@ class MainWindow(QMainWindow):
         s = self.summary
         if not (s and s.brief_text) or self.brief_rid is not None:     # never half-written
             return
-        head = present.COPIED_HEAD.format(style=present.STYLE_NAMES[self.brief_style], level=LEVEL_NAMES[s.level])
-        QGuiApplication.clipboard().setText(f"{head}\n\n{s.brief_text}")
+        head = present.COPIED_HEAD.format(style=present.STYLE_NAMES[self.brief_written or self.brief_style],
+                                          level=LEVEL_NAMES[s.level])
+        text = "\n".join(p[2:] if p.startswith("# ") else p for p in s.brief_text.split("\n"))   # headings plain
+        QGuiApplication.clipboard().setText(f"{head}\n\n{text}")
         self.brief_copied = True
         self.render_summary(keep_scroll=True)
         QTimer.singleShot(COPIED_MS, self._uncopied)
@@ -1931,18 +1956,12 @@ class MainWindow(QMainWindow):
             self.render_summary(keep_scroll=True)
 
     def set_brief_style(self, style):
-        """Casual or Exam, from the AI box: kept, and this summary's brief is written again in it."""
+        """Casual or Exam, from the switch: kept, and used by the next Summarize (a brief being written goes on)."""
         if style not in present.STYLE_NAMES or style == self.brief_style:
             return
         self.brief_style = style
         self.settings.setValue("brief_style", style)
         self.style_switch.setCurrentIndex(self.style_switch.findData(style))
-        s = self.summary
-        if s and self.brief_on:
-            self.engine.cancel()
-            s.brief_text, self.brief_shown, self.brief_rid, self.brief_copied = "", 0, None, False
-            self._write_brief()
-        self.render_summary(keep_scroll=True)
         self.refresh_summary_controls()
 
     def copy_source(self):
@@ -2259,10 +2278,17 @@ class MainWindow(QMainWindow):
         """Ask the engine for this summary's AI brief, if it's on: its words then come in through _poll. The engine
         reads the document first if it hasn't (a new process after a failure, or the brief just turned on)."""
         s = self.summary
-        if not (self.brief_on and brief.installed() and s) or self.brief_lines == []:
+        if not (self.brief_on and brief.installed() and s):
             return
-        self._prepare_brief()
-        self.brief_rid = self.engine.write(self.doc_id, s.level, self.brief_style)
+        self.brief_written = self.brief_style
+        if self.brief_style == "exam":         # record 1.2: the shown level's lines, section by section
+            if s.lines:
+                self.brief_rid = self.engine.exam(exam_sections(s))
+        elif self.brief_lines != []:
+            self._prepare_brief()
+            self.brief_rid = self.engine.write(self.doc_id, s.level, "casual")
+        if self.brief_rid is None:
+            return
         self.brief_started = time.monotonic()
         self.timer.start()
 

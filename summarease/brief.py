@@ -13,6 +13,7 @@ public (MIT): the check is for integrity, not secrecy. No document text is ever 
 """
 import hashlib
 import logging
+import re
 import multiprocessing as mp
 import time
 from functools import cache
@@ -111,6 +112,112 @@ def whole_sentences(text):
     return text[:cut + 1].rstrip() if cut > 0 else text
 
 
+# Exam (record 1.2): written from the shown level's lines one section at a time, so the model only ever sees a few
+# lines and copies them; each sentence it writes is then checked against them (faithful).
+EXAM_ASK = f"Rewrite these points as one short paragraph {STYLES['exam']} Keep every point."
+EXAM_LINES = 4          # lines given to the model at a time: few enough that it copies them
+EXAM_LIMIT = 900        # seconds for a whole Exam brief: every section is written in turn
+STOP = frozenset("a an the and or but nor of to in on at by for with from into as is are was were be been being it its "
+                 "this that these those which who whom whose when where while than then so such not no can may might "
+                 "will would should must has have had do does did also very each both all any".split())
+
+
+def _stem(word):
+    for end in ("ing", "ed", "es", "s", "ly"):
+        if len(word) > len(end) + 3 and word.endswith(end):
+            return word[:-len(end)]
+    return word
+
+
+def _content(text):
+    """The words that carry meaning, roughly stemmed: what a sentence must take from the document."""
+    return [_stem(w) for w in re.findall(r"\w+", text.casefold()) if w not in STOP]
+
+
+def faithful(sentence, lines, used):
+    """The sentence if (nearly) all its meaningful words are the section's own; otherwise the document's own lines it
+    was made from, word for word, in their order (each line once: `used` holds the ones given back already). A
+    sentence that matches no line is dropped. Allows one new word in ten, for a joined or trimmed sentence."""
+    words = _content(sentence)
+    if not words:
+        return ""
+    source = [set(_content(l)) for l in lines]
+    if sum(w not in set().union(*source) for w in words) <= len(words) // 10:
+        used.update(i for i, ws in enumerate(source) if ws and len(ws & set(words)) >= 0.6 * len(ws))
+        return sentence
+    taken = [i for i, ws in enumerate(source) if i not in used and ws and len(ws & set(words)) >= 0.4 * len(ws)]
+    if not taken:
+        best = max(((len(ws & set(words)), i) for i, ws in enumerate(source) if i not in used), default=(0, -1))
+        taken = [best[1]] if best[0] else []
+    used.update(taken)
+    return " ".join(lines[i] for i in taken)
+
+
+EXAM_HEAD = f"<|system|>\n{SYSTEM}<|end|>\n<|user|>\n{EXAM_ASK}\n\nPoints:\n"   # read once per Exam brief
+
+
+def exam_points(lines):
+    """What is read for each chunk, after EXAM_HEAD: the chunk's lines (the document's words: never logged)."""
+    return "\n".join(f"- {l}" for l in lines) + "<|end|>\n<|assistant|>\n"
+
+
+def _write_exam(conn, og, model, tok, rid, sections, interrupted):
+    """An Exam brief: for each (heading, lines), the heading as "# heading", then one paragraph of the section's
+    sentences. The model is given EXAM_LINES lines at a time, so it copies rather than retells; each sentence is sent
+    once it has been checked (faithful), and a line the model left out is given back word for word after its chunk,
+    so no point is lost. False if a new message interrupted it."""
+    first, gen, room, head = True, None, 0, tok.encode(EXAM_HEAD)
+    for heading, section in sections:
+        if not section:
+            continue
+        conn.send(("chunk", rid, ("" if first else "\n") + (f"# {heading}\n" if heading else "")))
+        first, said = False, False
+
+        def emit(text, lines, used):
+            nonlocal said
+            kept = faithful(text.strip().lstrip("-*• ").strip(), lines, used)
+            if kept:
+                conn.send(("chunk", rid, (" " if said else "") + kept))
+                said = True
+            return kept
+
+        for k in range(0, len(section), EXAM_LINES):
+            lines, used, out = section[k:k + EXAM_LINES], set(), []
+            ids = tok.encode(exam_points(lines))
+            limit = len(tok.encode(" ".join(lines))) + 40        # condensed: never longer than the lines themselves
+            if gen is None or len(ids) + limit + TAIL > room:    # one generator, its instructions read once
+                room = max(2048, 2 * (len(ids) + limit + TAIL))
+                params = og.GeneratorParams(model)
+                params.set_search_options(max_length=len(head) + room, do_sample=False)
+                gen = og.Generator(model, params)
+                gen.append_tokens(head)
+            else:
+                gen.rewind_to(len(head))
+            gen.append_tokens(ids)
+            stream, n, sentence = tok.create_stream(), 0, ""
+            while not gen.is_done() and n < limit + TAIL:
+                gen.generate_next_token()
+                n += 1
+                piece = stream.decode(gen.get_next_tokens()[0])
+                if piece[:1].isspace() and sentence.rstrip().endswith(ENDS):
+                    out.append(emit(sentence, lines, used))
+                    sentence = ""
+                    if n > limit:
+                        break
+                sentence += piece
+                if interrupted(("prepare", "write", "exam", "cancel", "stop")):
+                    return False
+            if sentence.strip().endswith(ENDS):      # a sentence cut by the limit is dropped, not shown half
+                out.append(emit(sentence, lines, used))
+            given = set(_content(" ".join(out)))
+            for i, line in enumerate(lines):         # a point the model left out comes back as the document has it
+                words = set(_content(line))
+                if i not in used and words and len(words & given) < 0.5 * len(words):
+                    conn.send(("chunk", rid, (" " if said else "") + line))
+                    said = True
+    return True
+
+
 def prefix_for(lines):
     """The model's instructions and the document's lines: read once per document. Headings mark sections. These are
     the document's words: never logged."""
@@ -125,7 +232,8 @@ def suffix_for(level, style="casual"):
 
 
 def serve(conn):
-    """The model's process. Messages in: ("prepare", doc, source), ("write", request, doc, level[, style]), ("cancel",),
+    """The model's process. Messages in: ("prepare", doc, source), ("write", request, doc, level[, style]),
+    ("exam", request, [(heading, [line texts])]), ("cancel",),
     ("stop",). Out: ("lines", doc, lines), ("prepared", doc), ("chunk", request, text), ("done", request),
     ("failed", request, reason), ("missing",). A new document stops the reading or writing in progress; a write or a
     cancel waits for the reading of its document to finish."""
@@ -173,6 +281,9 @@ def serve(conn):
                 else:
                     gen, doc, size = g, doc_id, len(ids)
                     conn.send(("prepared", doc_id))
+            elif kind == "exam":
+                _write_exam(conn, og, model, tok, msg[1], msg[2], interrupted)
+                conn.send(("done", msg[1]))
             elif kind == "write":
                 _, rid, doc_id, level, *style = msg
                 if doc != doc_id or gen is None or not size:
@@ -191,13 +302,13 @@ def serve(conn):
                     if piece:
                         conn.send(("chunk", rid, piece))
                         last = (last + piece)[-8:]
-                    if interrupted(("prepare", "write", "cancel", "stop")):
+                    if interrupted(("prepare", "write", "exam", "cancel", "stop")):
                         break
                 conn.send(("done", rid))
         except Exception as e:      # the reason is the error's type only: no document text
             log.info("AI brief failed: %s", type(e).__name__)
             gen, doc = None, None
-            conn.send(("failed", msg[1] if kind == "write" else None, f"error in the AI ({type(e).__name__})"))
+            conn.send(("failed", msg[1] if kind in ("write", "exam") else None, f"error in the AI ({type(e).__name__})"))
 
 
 class Engine:
@@ -234,6 +345,13 @@ class Engine:
         self.rid += 1
         self._send(("write", self.rid, doc, level, style))
         self.writing = (self.rid, time.monotonic() + WRITE_LIMIT)
+        return self.rid
+
+    def exam(self, sections):
+        """An Exam brief from [(heading, [line texts])]: needs no reading of the document first."""
+        self.rid += 1
+        self._send(("exam", self.rid, sections))
+        self.writing = (self.rid, time.monotonic() + EXAM_LIMIT)
         return self.rid
 
     def cancel(self):

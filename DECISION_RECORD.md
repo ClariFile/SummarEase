@@ -1,6 +1,6 @@
 # Decision Record — SummarEase
 
-Version 1.1 · 2026-12-06
+Version 1.2 · 2026-12-06
 
 **Status:** authoritative. Only the owner can change it. Every change goes in the changelog at the end.
 Confirmed entries come from ClassiFile's decision record (A11) and the owner's decisions. Proposals are kept apart
@@ -115,15 +115,20 @@ by RapidOCR (PaddleOCR's detector and English recogniser, PP-OCRv5, on ONNX Runt
 local model (Phi-3.5-mini, int4, on ONNX Runtime through onnxruntime-genai), offline. A setting turns it on; it is
 on when a model is installed, and the summary is shown as its lines only when it is off or no model is installed.
 - It rewrites only extractive summary lines and adds no content: its instructions forbid new facts, numbers,
-  names, dates or conclusions. It is written from the Detailed level's lines (at most 350 words) whatever level is
-  shown, so it works on short documents too; the level sets only its length (since 1.1). The lines it was written
-  from are shown on request with their references, and the shown level's lines stay on screen with theirs, so every
-  claim can be checked. The brief is marked as AI-written (C8-style disclosure). The extractive summary is the base
+  names, dates or conclusions. A Casual brief is written from the Detailed level's lines (at most 350 words)
+  whatever level is shown, so it works on short documents too; the level sets only its length (since 1.1). An Exam
+  brief is written from the shown level's own lines (since 1.2). The lines a brief was written from are shown with
+  their references (on request for Casual; Exam's are the level's lines), and the shown level's lines stay on
+  screen with theirs, so every claim can be checked. The brief is marked as AI-written (C8-style disclosure). The extractive summary is the base
   and is unchanged (C13); the brief is an added view.
-- Two styles, chosen in the brief's box and kept (since 1.1): *Casual*, in the model's own plain words (the
-  default), and *Exam*, for revision, which keeps the lines' own wording, terms and definitions and only joins
-  sentences and drops repetition and filler. Neither adds content; Exam is still the model's text, not word for word,
-  and is marked so.
+- Two styles, chosen beside the level and kept (since 1.1): *Casual*, in the model's own plain words (the default),
+  and *Exam*, for revision, which keeps the lines' own wording, terms and definitions and only joins sentences and
+  drops repetition and filler. Neither adds content.
+- *Exam* is written section by section, a few lines at a time, under the section's heading (since 1.2). Each
+  sentence is checked against those lines: one that brings in more than one meaningful word in ten that is not in
+  them is replaced by the document's own lines it was made from, word for word, and one that matches no line is
+  dropped; a line the model leaves out is given back word for word. So Exam keeps the document's wording, but it is
+  still condensed by the model, not word for word, and is marked so.
 - Allowed as an ML library under the project rules: onnxruntime-genai (MIT), with onnxruntime already present. The
   model is public and MIT-licensed, compatible with AGPL-3.0.
 - The model is fetched once at setup (`python -m tools.fetch_llm_model`, about 2.6 GB) and given to the engine by
@@ -193,3 +198,9 @@ on when a model is installed, and the summary is shown as its lines only when it
   adding content. The brief's box gets its own Copy, headed as AI-written; the summary's Copy and Export stay the
   lines (C14). Chosen by the owner after the agent showed Exam on an invented text keeping the source's wording.
   Written by the agent at the owner's explicit request; authorized by the owner.
+- **1.2 (2026-12-06):** C16 Exam: written from the shown level's own lines (Casual stays on the Detailed lines),
+  section by section a few lines at a time, each sentence checked against those lines and replaced by the
+  document's own lines if it rewords them, and a line left out given back word for word. Chosen by the owner after
+  Exam drifted into the model's own words on a long document written in one pass from 350 words; the agent showed
+  the checked version on an invented text keeping the source's wording. Written by the agent at the owner's
+  explicit request; authorized by the owner.

@@ -56,6 +56,7 @@ def read_in(w, path):
 
 
 def summarize_in(w, level):
+    wait(lambda: w.sum_job is None)                                     # the first summary, made on opening
     w.level.setCurrentIndex(w.level.findData(level))
     w.start_summary()
     wait(lambda: w.sum_job is None)
@@ -103,22 +104,24 @@ def test_pasted_text_is_shown_summarized_and_never_stored(window, tmp_path, monk
     assert "quokka" not in caplog.text + "".join(capfd.readouterr())
 
 
-def test_a_document_is_summarized_at_once_and_again_when_the_level_changes(window, tmp_path):
+def test_a_document_is_summarized_at_once_then_a_new_level_waits_for_summarize(window, tmp_path):
     window.level.setCurrentIndex(window.level.findData("key"))
     window.open_file(make_text_pdf(tmp_path / "t.pdf", pages=3))
     wait(lambda: window.source is not None)
-    assert window.summary_state == "working" and SUMMARIZING in window.summary_view.toPlainText()   # no button
+    assert window.summary_state == "working" and SUMMARIZING in window.summary_view.toPlainText()   # on opening
     wait(lambda: window.sum_job is None)
     shown = window.summary_view.toPlainText()
     assert window.summary.level == "key" and window.summary_status.full.endswith(f"of {window.summary.total} words")
-    window.level.setCurrentIndex(window.level.findData("detailed"))
+    assert window.summarize_button.text() == "Re-summarize"             # this is what is shown
+    window.level.setCurrentIndex(window.level.findData("detailed"))     # choosing is not starting
+    assert window.sum_job is None and window.summary_view.toPlainText() == shown
+    assert window.hint.text() == LEVEL_HINTS["detailed"] and window.summarize_button.text() == "Summarize"
+    window.summarize_button.click()
     assert window.summary_state == "working" and window.summary_view.toPlainText() == shown   # last one stays
-    assert window.hint.text() == LEVEL_HINTS["detailed"] and window.summary_status.full == SUMMARIZING
+    assert window.summary_status.full == SUMMARIZING and not window.summarize_button.isEnabled()
     wait(lambda: window.sum_job is None)
     assert window.summary.level == "detailed" and window.summary_view.toPlainText() != shown
-    assert not window.notice.isVisible()                                # nothing to say: no line for it
-    window.level.activated.emit(window.level.currentIndex())            # the same level again: nothing to do
-    assert window.sum_job is None
+    assert window.summarize_button.text() == "Re-summarize" and not window.notice.isVisible()
 
 
 def test_a_failed_summary_says_why_and_keeps_the_last_one(window, tmp_path, monkeypatch):
@@ -253,16 +256,16 @@ def test_the_tab_order_follows_the_screen(window):
     order, w = [], window.open_button
     w.setFocus()
     wait(lambda: window.sum_job is None)
-    for _ in range(19):
+    for _ in range(20):
         order.append(w)
         w = w.nextInFocusChain()
         while not (w.focusPolicy() & 0x1) or not w.isVisibleTo(window) or not w.isEnabled():  # Tab skips these
             w = w.nextInFocusChain()
-    assert order[:18] == [window.open_button, window.settings_button, window.help_button, window.input_switch,
+    assert order[:19] == [window.open_button, window.settings_button, window.help_button, window.input_switch,
                           window.editor, window.paste_button, window.text_copy, window.text_clear,
                           window.source_copy, window.source_export, window.find_field, window.find_prev,
                           window.find_after, window.source_view, window.copy_button, window.export_button,
-                          window.level, window.summary_view]
+                          window.level, window.summarize_button, window.summary_view]
 
 
 def test_switching_the_theme_rebuilds_the_look_in_place_and_keeps_the_scroll_position(window):
@@ -497,9 +500,15 @@ def test_the_ai_box_copies_the_brief_headed_as_ai_and_switches_style(window, mon
     asked = []
     monkeypatch.setattr(brief_module, "installed", lambda: True)
     monkeypatch.setattr(window.engine, "prepare", lambda *a: None)
-    monkeypatch.setattr(window.engine, "write", lambda doc, level, style: asked.append(style) or 7)
-    window.brief_on, window.brief_lines = True, None
+    monkeypatch.setattr(window.engine, "exam", lambda sections: asked.append(sections) or 7)
+    window.brief_on, window.brief_lines, window.brief_written = True, None, "casual"
     window._show_style()
-    assert not window.style_switch.isHidden() and window.style_switch.currentData() == "casual"
-    window.style_switch.setCurrentIndex(window.style_switch.findData("exam"))
-    assert asked == ["exam"] and window.summary.brief_text == "" and window.settings.value("brief_style") == "exam"
+    window.refresh_summary_controls()
+    assert not window.style_switch.isHidden() and window.summarize_button.text() == "Re-summarize"
+    window.style_switch.setCurrentIndex(window.style_switch.findData("exam"))       # chosen, not yet written
+    assert asked == [] and window.settings.value("brief_style") == "exam"
+    assert window.summarize_button.text() == "Summarize"
+    window.summarize_button.click()
+    wait(lambda: window.sum_job is None)
+    assert asked == [[(None, [l.text for l in window.summary.lines])]]                # its own lines, one section
+    assert window.brief_written == "exam" and window.summarize_button.text() == "Re-summarize"

@@ -12,8 +12,8 @@ BRIEF_LINES = "#brief-lines"     # the link that shows or hides the lines an AI 
 BRIEF_NOTE = ("Written by AI from {n} of the document’s own lines, in the model’s words, not the document’s. It can "
               "occasionally rephrase something inexactly: check it against those lines, the extracted text and the "
               "original.")
-EXAM_NOTE = ("Condensed by AI from {n} of the document’s own lines, keeping their wording where it can, but not word "
-             "for word. Check it against those lines, the extracted text and the original.")
+EXAM_NOTE = ("Condensed by AI from the {n} below, section by section, in the document's own wording: each sentence "
+             "was checked against those lines, and one that reworded them was replaced by the document's own line.")
 COPY_BRIEF = "#copy-brief"       # the AI box's Copy
 STYLE_NAMES = {"casual": "Casual", "exam": "Exam"}
 COPIED_HEAD = "AI brief ({style}, {level}), written by AI from the document's own lines; check it against them."
@@ -148,15 +148,22 @@ def to_html(summary, t, details=False, brief_open=False, brief_status="", brief_
         caption = (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:{tk.RELATED}px; {quiet}">'
                    f'<tr><td><span style="font-weight:{tk.WEIGHT_STRONG}; letter-spacing:{tk.SPACED}px;">AI BRIEF</span>'
                    f'{" &nbsp;·&nbsp; " + switch if switch else ""}</td><td align="right">{copy}</td></tr></table>')
-        inner = [caption] + [f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px;">{escape(p)}</p>'
-                             for p in summary.brief_text.split("\n") if p.strip()]
+        inner = [caption] + [  # "# " starts a section heading of an Exam brief
+            f'<p style="margin-top:{tk.RELATED}px; margin-bottom:{tk.TIGHT}px; font-weight:{tk.WEIGHT_STRONG};">'
+            f'{escape(p[2:])}</p>' if p.startswith("# ") else
+            f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px;">{escape(p)}</p>'
+            for p in summary.brief_text.split("\n") if p.strip()]
         if brief_status:
             inner.append(f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px; {small}"><i>{escape(brief_status)}</i></p>')
         n = len(summary.brief_lines)
-        if n:
+        if brief_style == "exam":        # written from the lines below: nothing to show apart
+            n = len(summary.lines)
+            inner.append(f'<p style="margin-top:{tk.TIGHT}px; margin-bottom:0; {small}">'
+                         f'{escape(EXAM_NOTE.format(n=f"{n} line" + "s" * (n != 1)))}</p>')
+        elif n:
             toggle = "Hide them" if brief_open else "Show them"
             inner.append(f'<p style="margin-top:{tk.TIGHT}px; margin-bottom:0; {small}">'
-                         f'{escape((EXAM_NOTE if brief_style == "exam" else BRIEF_NOTE).format(n=f"{n} line" + "s" * (n != 1)))} '
+                         f'{escape(BRIEF_NOTE.format(n=f"{n} line" + "s" * (n != 1)))} '
                          f'<a href="{BRIEF_LINES}" style="color:{t["link"]};">{toggle}</a></p>')
         if brief_open:
             inner += [f'<table cellspacing="0" cellpadding="0" style="margin-top:{tk.RELATED}px; margin-bottom:0; '

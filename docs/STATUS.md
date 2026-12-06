@@ -1,6 +1,27 @@
 # SummarEase status
 
-2026-12-06 · decision record 1.1
+2026-12-06 · decision record 1.2
+
+## Summarize button back; Exam briefs checked against the document (2026-12-06, record 1.2, owner's choices)
+
+- **Asked:** a Summarize / Re-summarize button between the level's meaning and the brief style, so changing an
+  option no longer interrupts the brief being written and there is time to choose; Exam drifted into the model's
+  own words after the first lines of a long document.
+- **Button:** a new file or pasted text is still summarized at once; after that, choosing a level or a style
+  changes nothing until Summarize is pressed. It reads "Re-summarize" when the summary shown already matches the
+  level and style chosen, "Summarize" otherwise, and is off while the lines are being made.
+- **Why Exam drifted:** it was written from at most 350 words (the Detailed lines), in one pass. A long pass is
+  where the small model stops copying and starts retelling.
+- **Exam now (record 1.2):** written from the shown level's own lines, section by section, 4 lines at a time, with
+  the instructions read once and the model rewound for each chunk. Each finished sentence is checked against its
+  lines before it is shown (`brief.faithful`): more than one meaningful word in ten that is not in them, and the
+  document's own lines it was made from are shown instead; a sentence matching no line is dropped; a line the model
+  left out is given back word for word. Sections keep their headings in the brief.
+- **Trial** (offline, an invented 12-line study text at Comprehensive): every sentence kept the source's wording
+  (154 words from 149), 67 s on the owner's CPU (79 s before the generator was reused, 50 s unchecked in one pass,
+  which also dropped two points). One invented text: not an accuracy claim. A long document's Comprehensive Exam
+  brief takes minutes (limit 15 min); its lines are on screen meanwhile.
+- **Checked:** full suite (208 passing; new tests for the check, the section-by-section writing, and the button).
 
 ## Wider summary, Copy on the AI box, Casual and Exam briefs (2026-12-06, record 1.1, owner's choices)
 

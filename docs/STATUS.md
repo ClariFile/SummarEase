@@ -22,6 +22,11 @@
   the brief in. Measured offscreen on the owner's CPU with a 3-page invented PDF: lines 0.7 s, first AI words
   1.2-1.5 s, a whole brief 11-15 s; the background read about 21 s after opening (first use, including the hash
   and load). Cancel/Esc stops a brief; a brief cut short is removed, not shown half-written.
+- **Smooth writing** (owner: it looked odd and slow): the brief's words are revealed frame by frame, easing toward
+  what the model has written (about 0.3 s behind it), and added in place instead of rebuilding the pane for every
+  word piece. Measured on a Detailed brief: 1-2 characters a frame, 3 rebuilds in all, longest pause 141 ms. The
+  model's own pace (about 6 words a second on the owner's CPU) is unchanged.
+- **The Extracted text pane is for testing only** (owner): it goes once everything works well.
 - **Checked:** full suite (195 passing; `test_brief.py` rewritten for the engine, `test_original.py` new, with one
   test that runs real Word, marked `office`); real Word and PowerPoint conversions (hidden slides included, the
   original unchanged, no Office process or temp copy left behind).

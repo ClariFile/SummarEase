@@ -13,6 +13,7 @@ import re
 import sys
 import time
 from collections import OrderedDict
+from dataclasses import replace
 from html import escape
 from pathlib import Path
 
@@ -44,6 +45,10 @@ from .worker import Job, call, read, read_image
 
 ICON = Path(__file__).resolve().parent.parent / "assets" / "icons" / "summarease" / "summarease.ico"
 POLL_MS = 100
+REVEAL_MS = 16          # a frame: the AI brief's words appear frame by frame, not as the model's bursts
+REVEAL_LAG = 0.35       # seconds: the words shown follow the words written this closely, easing toward them
+REVEAL_FLOOR = 30       # characters a second at least, so the last words never crawl
+BRIEF_MARK = "⁠"   # invisible (word joiner): where the brief's next words go while it is written
 SUMMARIZE_LIMIT = 120   # seconds
 EXPORT_LIMIT = 300      # seconds to build and check an export
 ORIGINAL_LIMIT = 300    # seconds to draw the original's pages (Office's own limit, 150 s, fits inside)
@@ -721,6 +726,10 @@ class MainWindow(QMainWindow):
         self.brief_problem = ""                                     # why the last brief wasn't written
         self.brief_dirty = False                                    # new words to show
         self.brief_started = 0.0
+        self.brief_shown = 0                                        # characters of the brief revealed so far
+        self.brief_cursor = None                                    # where the next ones go (render_summary)
+        self.shown_status = ""
+        self.reveal_last, self.reveal_carry = 0.0, 0.0
         # the original (original.py): its pages, their words, and where each unit of the text is on them
         self.page_job = None
         self.pages = {}                                             # {page: index(words)}
@@ -892,6 +901,8 @@ class MainWindow(QMainWindow):
                            (QKeySequence("Ctrl+0"), 0)):
             QShortcut(keys, self, lambda step=step: self.set_zoom(step))
         self.timer = QTimer(self, interval=POLL_MS)
+        self.reveal_timer = QTimer(self, interval=REVEAL_MS, timerType=Qt.PreciseTimer)
+        self.reveal_timer.timeout.connect(self._reveal)
         self.timer.timeout.connect(self._poll)
         QGuiApplication.styleHints().colorSchemeChanged.connect(lambda *_: self.apply_theme())
         self.apply_theme()
@@ -1013,14 +1024,61 @@ class MainWindow(QMainWindow):
         return ("Writing the AI brief…" if self.brief_ready == self.doc_id
                 else "The AI is still reading the document; the brief follows.")
 
+    def _streaming(self):
+        """A brief is being written, or its words are still being revealed."""
+        s = self.summary
+        return bool(s) and (self.brief_rid is not None or self.brief_shown < len(s.brief_text))
+
     def render_summary(self, keep_scroll=False):
+        """The whole summary pane. While a brief comes in, it shows the words revealed so far, then an invisible mark
+        where _reveal adds the next ones in place, so the pane isn't rebuilt for every word."""
         self.brief_dirty = False
-        if self.summary:
-            html = present.to_html(self.summary, tk.THEMES[self.theme], self.details["summary"], self.brief_open,
-                                   self.brief_status())
+        self.brief_cursor, self.shown_status = None, self.brief_status()
+        s = self.summary
+        if s:
+            self.brief_shown = min(self.brief_shown, len(s.brief_text))
+            streaming = self._streaming() and self.brief_shown
+            if streaming:
+                s = replace(s, brief_text=s.brief_text[:self.brief_shown] + BRIEF_MARK)
+            html = present.to_html(s, tk.THEMES[self.theme], self.details["summary"], self.brief_open,
+                                   self.shown_status)
         else:
-            html = self._placeholder(READY_SUMMARY if self.source else EMPTY_SUMMARY)
+            streaming, html = False, self._placeholder(READY_SUMMARY if self.source else EMPTY_SUMMARY)
         self.summary_view.set_html(html, keep_scroll)
+        if streaming:
+            c = self.summary_view.document().find(BRIEF_MARK)
+            if not c.isNull():
+                c.setPosition(c.selectionStart())
+                self.brief_cursor = c
+
+    def _reveal(self):
+        """One frame of the brief appearing: the words shown ease toward the words written (REVEAL_LAG), so they
+        flow at the model's own pace, without its bursts or the pieces words are made of, and never stall."""
+        s, now = self.summary, time.monotonic()
+        dt, self.reveal_last = now - self.reveal_last, now
+        backlog = len(s.brief_text) - self.brief_shown if s else 0
+        if backlog <= 0:
+            self.reveal_timer.stop()
+            if s and self.brief_rid is None and self.brief_cursor:   # all shown: the finished pane, without the mark
+                self.render_summary(keep_scroll=True)
+            return
+        lag = REVEAL_LAG if self.brief_rid is not None else REVEAL_LAG / 3     # written: catch up briskly
+        self.reveal_carry += dt * max(REVEAL_FLOOR, backlog / lag)
+        n = min(backlog, int(self.reveal_carry))
+        if not n:
+            return
+        self.reveal_carry -= n
+        text = s.brief_text[self.brief_shown:self.brief_shown + n]
+        self.brief_shown += n
+        if self.brief_cursor is None or self.brief_status() != self.shown_status:
+            self.render_summary(keep_scroll=True)
+            return
+        c = self.brief_cursor
+        for i, part in enumerate(text.split("\n")):
+            if i and c.positionInBlock():       # a new paragraph; blank lines between them aren't shown
+                c.insertBlock()
+            if part:
+                c.insertText(part)
 
     # -- input ----------------------------------------------------------------------------------------------------
     def choose_file(self):
@@ -1580,7 +1638,7 @@ class MainWindow(QMainWindow):
             value.brief_lines = self.brief_lines or []
             self.details["summary"] = False
             self.engine.cancel()
-            self.brief_rid = None
+            self.brief_rid, self.brief_shown = None, 0
             self._write_brief()
             self.render_summary()
             if self.motion:
@@ -1616,13 +1674,16 @@ class MainWindow(QMainWindow):
             self.brief_ready = self.doc_id
             self.brief_dirty = True
         elif kind == "chunk" and msg[1] == self.brief_rid and self.summary:
-            self.summary.brief_text += msg[2]
-            self.brief_dirty = True
+            # shown by _reveal, frame by frame; leading space is dropped as it comes so what is shown stays a prefix
+            self.summary.brief_text += msg[2] if self.summary.brief_text else msg[2].lstrip()
+            if not self.reveal_timer.isActive():
+                self.reveal_last, self.reveal_carry = time.monotonic(), 0.0
+                self.reveal_timer.start()
         elif kind == "done" and msg[1] == self.brief_rid:
             self.brief_rid = None
             self.brief_dirty = True
             if self.summary:
-                self.summary.brief_text = self.summary.brief_text.strip()
+                self.summary.brief_text = self.summary.brief_text.rstrip()
                 log.info("AI brief %s: %d words from %d lines, %.1f s", self.summary.level,
                          len(self.summary.brief_text.split()), len(self.summary.brief_lines),
                          time.monotonic() - self.brief_started)

@@ -376,3 +376,20 @@ def test_a_summary_of_the_last_document_never_lands_on_the_next(window, tmp_path
     make_text_pdf(tmp_path / "a.pdf", pages=3)                         # the same name, other bytes
     read_in(window, tmp_path / "a.pdf")
     assert window.blocks != first                                       # read anew, never reused by its path
+
+
+def test_the_ai_brief_flows_in_at_a_steady_pace_and_lands_whole(window):
+    from summarease.app import BRIEF_MARK
+    window.paste_text("The survey found remote staff happier. The committee recommends two office days a week.")
+    summarize_in(window, "key")
+    document = window.summary_view.document()
+    window.brief_rid = 5                                                 # as if the engine were writing it
+    window._engine_event(("chunk", 5, "  Remote staff are happ"))        # word pieces, as the model makes them
+    window._engine_event(("chunk", 5, "ier.\n\nTwo office days are proposed."))
+    QTest.qWait(80)
+    assert 0 < window.brief_shown < len(window.summary.brief_text)      # paced, not dumped at once
+    assert window.summary_view.document() is document                    # added in place
+    window._engine_event(("done", 5))
+    wait(lambda: window.brief_shown == len(window.summary.brief_text) and not window.reveal_timer.isActive())
+    text = window.summary_view.toPlainText()
+    assert "Remote staff are happier.\nTwo office days are proposed." in text and BRIEF_MARK not in text

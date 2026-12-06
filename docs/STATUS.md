@@ -2,6 +2,28 @@
 
 2026-12-06 · decision record 0.6
 
+## Interface and OCR improvements (2026-12-06, at the owner's request)
+
+- **Settings** (header button, Ctrl+,): appearance (Match Windows, Light, Dark), text size (A−, A+, Reset; the
+  same as Ctrl+= / − / 0) and OCR on or off. Kept in `%APPDATA%\ClariFile\SummarEase.ini`: these three
+  preferences only, never document text, names or paths (the tests check the keys). Tests use a temporary folder.
+- **Paste** takes text, a picture or a copied file (Ctrl+V or the Paste button). Copied text wins over a picture,
+  since word processors put both on the clipboard. A pasted picture is read in a worker from memory
+  (`photo.read_bytes`) and shown as "Pasted picture (not stored)"; nothing is written (C9).
+- **Drop overlay:** dragging over the window shows what a drop will do ("Drop to open", "Drop to read this
+  picture") or that it can't ("SummarEase can't open this kind of file", the drop refused). Opacity only, 150 ms in
+  and 100 ms out on a strong ease-out, retargeted from where it is; at once with Reduce motion.
+- **Find** has visible previous and next buttons (Enter and Shift+Enter still work).
+- **OCR of photos:** the background is a local median at two sizes, matched half a step to each side, and ink is
+  the colour distance from it, so coloured writing, white writing on coloured bands, cream paper, shadows and the
+  desk read. Pictures under 1200 px are enlarged up to 3 times. Synthetic benchmark (invented pages, not an accuracy
+  claim): lines read on 8 camera-style photos 65 → 78 of 80, on 8 screenshots 62 → 80. Tesseract's larger "best"
+  English model was measured: no gain, twice as slow, not adopted.
+- **Lines the junk filter dropped (`readmit.py`, owner's choice):** an OCR line the pinned reader's filter dropped
+  comes back when every token is a word, number, email, web address or code and one is not a plain word, only in
+  pictures where the filter kept text. Applies to photos and scanned PDFs; the text stays OCR. **Proposed upstream
+  for ClassiFile's reader** (`reader/ocr.py`, `usable_ocr_text`): when a tag carries it, `readmit.py` goes.
+
 ## Camera photos and scans (2026-12-06, at the owner's request; record 0.6)
 
 - **Built:** JPG, PNG and HEIC/HEIF open like documents (`summarease/photo.py`). The photo is read once, read-only,

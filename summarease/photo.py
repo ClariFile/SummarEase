@@ -8,6 +8,7 @@ offline through Tesseract, its text stays marked as OCR, and what couldn't be re
 Nothing is written anywhere. ClassiFile plans the same route in its reader for v1.1; when that comes back at a
 tag, this module goes.
 """
+import hashlib
 import io
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from PIL import Image, ImageChops, ImageFilter, ImageOps
 from pillow_heif import register_heif_opener
 
 from .reader import READERS, read_document
-from .reader.common import ReadFailure, read_snapshot
+from .reader.common import ReadFailure, ReadResult, read_snapshot
 from .reader.pdf import _parse
 from .readmit import readmit
 
@@ -51,6 +52,20 @@ def read_file(path):
 
 def read_photo(path):
     return read_snapshot(path, _record, "photo")
+
+
+def read_bytes(data):
+    """A picture handed over as bytes (pasted or dropped from another program): read as read_photo reads a file,
+    in memory only. Nothing is written anywhere, and the bytes are not kept (record C9)."""
+    sha = hashlib.sha256(data).hexdigest()
+    if not data:
+        return ReadResult("failed", "empty picture", sha, 0)
+    try:
+        return ReadResult("ok", None, sha, len(data), readmit(_record(data)))
+    except ReadFailure as e:
+        return ReadResult("failed", str(e), sha, len(data))
+    except Exception as e:
+        return ReadResult("failed", f"error while reading photo ({type(e).__name__})", sha, len(data))
 
 
 def _record(data):

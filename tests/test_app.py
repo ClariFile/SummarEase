@@ -202,16 +202,18 @@ def test_copy_and_export_the_shown_summary(window, tmp_path):
 
 
 def test_the_tab_order_follows_the_screen(window):
+    window.paste_text("Invented words.")
+    window.find_field.setText("words")
     order, w = [], window.open_button
     w.setFocus()
-    for _ in range(12):
+    for _ in range(13):
         order.append(w)
         w = w.nextInFocusChain()
-        while not (w.focusPolicy() & 0x1) or not w.isVisibleTo(window):   # Qt.TabFocus
+        while not (w.focusPolicy() & 0x1) or not w.isVisibleTo(window) or not w.isEnabled():  # Tab skips these
             w = w.nextInFocusChain()
-    assert order[:11] == [window.open_button, window.paste_button, window.help_button, window.source_copy,
-                          window.source_export, window.find_field, window.source_view, window.copy_button,
-                          window.export_button, window.level, window.summarize_button]
+    assert order[:12] == [window.open_button, window.paste_button, window.settings_button, window.help_button,
+                          window.source_copy, window.source_export, window.find_field, window.find_prev,
+                          window.find_after, window.source_view, window.level, window.summarize_button]
 
 
 def test_switching_the_theme_rebuilds_the_look_in_place_and_keeps_the_scroll_position(window):

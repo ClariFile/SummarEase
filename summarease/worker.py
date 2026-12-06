@@ -9,7 +9,7 @@ import multiprocessing as mp
 import threading
 import time
 
-from .photo import read_file
+from .photo import read_bytes, read_file
 from .reader import ReadResult
 
 TIME_LIMIT = 300    # seconds per file; the reader's own OCR budget (240 s) fits inside it
@@ -27,6 +27,16 @@ def read(conn, path):
     except Exception as e:     # the reason is the error's type only: never document text
         res, bold = ReadResult("failed", f"error while reading ({type(e).__name__})", None, None), None
     conn.send(("ok", (res, bold)))
+    conn.close()
+
+
+def read_image(conn, data):
+    """Read a picture given as bytes (pasted or dropped): ("ok", (ReadResult, None)). Nothing is written."""
+    try:
+        res = read_bytes(data)
+    except Exception as e:     # the reason is the error's type only
+        res = ReadResult("failed", f"error while reading ({type(e).__name__})", None, None)
+    conn.send(("ok", (res, None)))
     conn.close()
 
 

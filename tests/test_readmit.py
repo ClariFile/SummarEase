@@ -6,12 +6,14 @@ from summarease.reader import DocumentRecord, UnitRecord
 
 
 @pytest.mark.parametrize("line", ["Contact: plots@example.org", "Ref. A-17", "Fee $12.50 per plot", "$278.50",
-                                  "see example.org/plots", "Interface Fa0/2", "Call +95 555 0142"])
+                                  "see example.org/plots", "Interface Fa0/2", "Call +95 555 0142", "11:34 PM,",
+                                  "Opens 9 a.m. daily"])
 def test_plainly_textual_lines_come_back(line):
     assert plausible(line)
 
 
-@pytest.mark.parametrize("line", ["ttiZHii", "| a", "Feevemiags.oF", "oe Le 12", "A1", "", "Only plain words here"])
+@pytest.mark.parametrize("line", ["ttiZHii", "| a", "Feevemiags.oF", "oe Le 12", "A1", "", "Only plain words here",
+                                  "PM"])
 def test_noise_short_tokens_and_word_lines_stay_out(line):
     assert not plausible(line)        # plain-word lines stay the reader's decision
 

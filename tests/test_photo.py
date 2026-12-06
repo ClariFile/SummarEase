@@ -225,3 +225,11 @@ def test_the_readings_merge_line_by_line():
 
 def test_the_score_prefers_real_words():
     assert photo.score("240Hz GAMING") > photo.score("eShay MATIN Fas GANING") > photo.score("�� <o�o<�")
+
+
+def test_a_reading_that_is_mostly_junk_may_improve_lines_but_not_add_its_own():
+    u = unit(("eShay MATIN Fas", 0.1, True), ("Show more", 0.5, True))
+    junky = unit(("240Hz ULTRA FAST", 0.11, True), ("Seton", 0.3, True), ("ee oe ae", 0.6, False),
+                 ("iia rae ar op taal ree ea yee", 0.7, False), ("eet te woe", 0.8, False))
+    photo.merge(u, junky)
+    assert u.ocr_text.splitlines() == ["240Hz ULTRA FAST", "Show more"]        # improved; "Seton" not added

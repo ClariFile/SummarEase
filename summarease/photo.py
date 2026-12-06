@@ -34,6 +34,7 @@ BACKGROUND_SIDE = 200  # the background is measured on a copy about this many pi
 MEDIANS = (5, 9)     # median windows, in pixels of that copy: about 2.5% and 4.5% of the short side. Each pixel's
                      # ink is its smaller distance: a band's edge, which only the larger window misreads, stays white
 THIN = 280            # the grey reading thins strokes by about 1/THIN of the short side on each side
+ADD_SHARE = 0.5      # a further reading adds lines of its own only if at least this share of what it read was kept
 READ_AGAIN = ("done", "partial", "no_text")   # OCR ran: worth a second reading of the plain picture
 # ponytail: background by a local median and EXIF rotation only; no perspective correction (a page shot at a steep angle
 # reads worse) and no orientation detection for photos that lost their EXIF. Add OpenCV page detection and
@@ -160,14 +161,18 @@ def _overlap(a, b):
 
 
 def merge(u, other):
-    """Put into u (the ink reading) the kept lines of other (the grey reading) that read better: a line where u kept
-    nothing, or one that scores above the kept lines it overlaps (which then go). u's order is kept; a line taken
-    from other goes before the first of u's lines that starts below it. u's text is rebuilt from the result."""
+    """Put into u (the ink reading) the kept lines of other (a further reading) that read better: one that scores
+    above the kept lines it overlaps (which then go), or one where u kept nothing if other read mostly text
+    (ADD_SHARE: a reading that is mostly junk on this picture may improve u's lines, never add its own). u's order
+    is kept; a line taken from other goes before the first of u's lines that starts below it."""
     lines = [l for pic in u.ocr_layout or () for b in pic["blocks"] for l in b["lines"]]
+    theirs = [l for pic in other.ocr_layout or () for b in pic["blocks"] for l in b["lines"]]
+    size = sum(len("".join(l["text"].split())) for l in theirs)
+    may_add = size and sum(len("".join(l["text"].split())) for l in theirs if l.get("kept")) / size >= ADD_SHARE
     added = 0
-    for t in (l for pic in other.ocr_layout or () for b in pic["blocks"] for l in b["lines"] if l.get("kept")):
+    for t in (l for l in theirs if l.get("kept")):
         rivals = [l for l in lines if l.get("kept") and _overlap(l["bbox"], t["bbox"])]
-        if any(_overlap(l["bbox"], t["bbox"]) and " ".join(l["text"].split()) == " ".join(t["text"].split())
+        if (not rivals and not may_add) or any(_overlap(l["bbox"], t["bbox"]) and " ".join(l["text"].split()) == " ".join(t["text"].split())
                for l in lines) or score(t["text"]) <= sum(score(l["text"]) for l in rivals):
             continue
         for l in rivals:

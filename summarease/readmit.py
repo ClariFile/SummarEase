@@ -15,12 +15,13 @@ from .reader.ocr import _EDGE_PUNCT, _wordlike
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 WEB = re.compile(r"(https?://)?[\w-]+(\.[\w-]+)*\.[a-z]{2,6}(/\S*)?")    # lowercase ending: "Feevemiags.oF" is noise
 NUMBER = re.compile(r"[$€£¥#+(]?\d[\d.,:/-]*%?\)?")
+MERIDIEM = re.compile(r"[AaPp]\.?[Mm]\.?")                             # the PM of "11:34 PM"
 CODE = re.compile(r"[A-Za-z]{1,4}[-/]?\d+[A-Za-z]?([-/]\d+)*|\d+[-/][A-Za-z]{1,4}")
 
 
 def structured(token):
     t = token.strip(_EDGE_PUNCT)
-    return bool(t) and any(p.fullmatch(t) for p in (EMAIL, WEB, NUMBER, CODE))
+    return bool(t) and any(p.fullmatch(t) for p in (EMAIL, WEB, NUMBER, CODE, MERIDIEM))
 
 
 def plausible(line):
@@ -51,6 +52,6 @@ def readmit(record):
                     added += len("".join(l["text"].split()))
             texts.append("\n".join(" ".join(l["text"].split()) for l in lines if l.get("kept")))
         if added:
-            u.ocr_text = "\n".join(t for t in texts if t)
+            u.ocr_text = "\n".join(t for t in texts if t) or None
             u.ocr_discarded_chars = max(0, (u.ocr_discarded_chars or 0) - added)
     return record

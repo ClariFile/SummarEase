@@ -9,7 +9,8 @@ import multiprocessing as mp
 import threading
 import time
 
-from .reader import ReadResult, read_document
+from .photo import read_file
+from .reader import ReadResult
 
 TIME_LIMIT = 300    # seconds per file; the reader's own OCR budget (240 s) fits inside it
 TIMED_OUT = "it took longer than the time limit"
@@ -21,7 +22,7 @@ BOLD = 16           # PyMuPDF span flag
 def read(conn, path):
     """Read a document: ("ok", (ReadResult, bold)) where bold is pdf_bold's map for a PDF, else None."""
     try:
-        res = read_document(path)
+        res = read_file(path)
         bold = pdf_bold(path, res.sha256) if res.status == "ok" and res.record.format == "pdf" else None
     except Exception as e:     # the reason is the error's type only: never document text
         res, bold = ReadResult("failed", f"error while reading ({type(e).__name__})", None, None), None

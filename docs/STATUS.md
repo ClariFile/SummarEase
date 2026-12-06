@@ -1,6 +1,24 @@
 # SummarEase status
 
-2026-10-26 · decision record 0.5
+2026-12-06 · decision record 0.5
+
+## Camera photos and scans (2026-12-06, at the owner's request; record change pending)
+
+- **Built:** JPG, PNG and HEIC/HEIF open like documents (`summarease/photo.py`). The photo is read once, read-only,
+  and checked unchanged; in memory it is turned upright (EXIF), made grey, shadows and uneven light taken away,
+  then read as a one-page PDF by the copied reader's own parser, so OCR runs offline through Tesseract, its text is
+  marked as OCR and gaps are said. The six pinned reader files are unchanged.
+- **Dependencies (owner-approved 2026-12-06):** Pillow 13.0.0 and pillow-heif 1.9.0, installed at setup.
+- **Checked:** `tests/test_photo.py`: invented text photographed synthetically (shadow, blur, noise, tilt, JPEG,
+  sideways EXIF) reads at least 90% of its words and more than without the cleaning; HEIC reads; every level is
+  OCR-marked, within budget, nested, with gaps disclosed; OCR off is said as a gap; a broken picture fails plainly.
+  These are synthetic photos only: nothing is claimed about real phone photos until the owner's own (about 20, as
+  ClassiFile's LAUNCH.md plans) are measured with `tools.evaluate`, which now accepts photos.
+- **Limits:** no perspective correction (a page shot at a steep angle reads worse) and no orientation detection for
+  a photo that lost its EXIF; one photo is one page.
+- **Conflict for the owner:** record C3 lists PDF, PPTX, DOCX, ODT and pasted text; photos need a record change.
+  ClassiFile's LAUNCH.md plans photos in the shared reader for v1.1 with HEIC "said to be unreadable"; here HEIC is
+  read. When the reader gains photos at a tag, `photo.py` should give way to it.
 
 ## The second ClassiFile handoff (2026-10-26; [FROM_CLASSIFILE_PHASE2.md](FROM_CLASSIFILE_PHASE2.md))
 

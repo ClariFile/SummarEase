@@ -232,7 +232,7 @@ def test_an_unknown_format_and_an_unreadable_file_are_said_plainly(window, tmp_p
     other = tmp_path / "notes.txt"
     other.write_text("x", encoding="utf-8")
     window.open_file(other)
-    assert window.read_job is None and "PDF, PPTX, DOCX and ODT" in window.source_status.text()
+    assert window.read_job is None and "PDF, PPTX, DOCX, ODT, JPG, PNG and HEIC" in window.source_status.text()
     bad = tmp_path / "broken.pdf"
     bad.write_bytes(b"%PDF-1.4 not really a pdf")
     read_in(window, bad)

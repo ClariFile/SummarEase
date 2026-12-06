@@ -55,7 +55,7 @@ def collect(folders):
     """(document paths, None) or (None, a refusal). Locations are checked before anything is opened or hashed: a
     held-out folder, a folder inside one, a folder that holds one, and a link or junction that leads to one are all
     refused."""
-    from summarease.reader import READERS
+    from summarease.photo import SUPPORTED
 
     paths = []
     for folder in folders:
@@ -70,7 +70,7 @@ def collect(folders):
                 return None, "Refused: the set contains a held-out set (EVALUATION.md)."
             for name in files:
                 p = here / name
-                if p.suffix.lower() in READERS:
+                if p.suffix.lower() in SUPPORTED:
                     if protected(p.resolve()):
                         return None, "Refused: the set contains a held-out set (EVALUATION.md)."
                     found.append(p)
@@ -100,10 +100,10 @@ def doc_ids(files):
 def analyse(path):
     """(record, blocks) for one file, read as the app reads it, or (None, reason)."""
     from summarease.readable import from_record
-    from summarease.reader import read_document
+    from summarease.photo import read_file
     from summarease.worker import pdf_bold
 
-    res = read_document(path)
+    res = read_file(path)
     if res.status != "ok":
         return None, res.reason or res.status
     bold = pdf_bold(path, res.sha256) if res.record.format == "pdf" else None
@@ -212,7 +212,7 @@ def main(argv=None):
         print(refusal)
         return 2
     if not paths:
-        print("Nothing to check: no PDF, PPTX, DOCX or ODT files were found in the set.")
+        print("Nothing to check: no PDF, PPTX, DOCX, ODT or photo files were found in the set.")
         return 2
     if a.no_ocr:
         os.environ["CLASSIFILE_OCR"] = "off"

@@ -25,7 +25,8 @@ from PySide6.QtWidgets import (
 from . import export, present
 from . import tokens as tk
 from .readable import DETAILS, from_record, from_text, to_html
-from .reader import READERS, ocr
+from .photo import SUPPORTED
+from .reader import ocr
 from .summarize import (
     DEFAULT_LEVEL, LEVEL_HINTS, LEVEL_NAMES, LEVELS, source_from_record, source_from_text, summarize,
 )
@@ -36,7 +37,7 @@ POLL_MS = 100
 SUMMARIZE_LIMIT = 120   # seconds
 EXPORT_LIMIT = 300      # seconds to build and check an export
 ZOOM_STEP, ZOOM_MIN, ZOOM_MAX = 0.1, 0.8, 2.0     # text zoom of both reading panes
-FORMATS = "PDF, PPTX, DOCX and ODT"
+FORMATS = "PDF, PPTX, DOCX, ODT, JPG, PNG and HEIC"
 EMPTY_SOURCE = f"Open a document ({FORMATS}) or paste text. Nothing you paste is stored."
 EMPTY_SUMMARY = "Open a document or paste text, then press Summarize."
 READY_SUMMARY = "Choose a detail level and press Summarize."
@@ -50,7 +51,8 @@ new file, saved where you choose, and never replaces a file.</p>
 <p><b>Keys</b><br>Ctrl+O open · Ctrl+V paste · Ctrl+F find in the source · Enter / Shift+Enter next / previous
 match<br>Ctrl+= / Ctrl+- / Ctrl+0 text size · Esc cancel the work in progress</p>
 <p><b>Licences</b><br>SummarEase is free software under the GNU Affero General Public License, version 3. It uses
-PyMuPDF (GNU AGPL 3), Qt for Python (PySide6, GNU LGPL 3) and Tesseract OCR (Apache 2.0).</p>"""
+PyMuPDF (GNU AGPL 3), Qt for Python (PySide6, GNU LGPL 3), Tesseract OCR (Apache 2.0), Pillow (MIT-CMU) and
+pillow-heif (BSD 3, with libheif under GNU LGPL 3).</p>"""
 
 
 def style_sheet(t):
@@ -428,13 +430,13 @@ class MainWindow(QMainWindow):
     # -- input ----------------------------------------------------------------------------------------------------
     def choose_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open document", "",
-                                              "Documents (" + " ".join(f"*{e}" for e in READERS) + ")")
+                                              "Documents and photos (" + " ".join(f"*{e}" for e in SUPPORTED) + ")")
         if path:
             self.open_file(path)
 
     def open_file(self, path):
         path = Path(path)
-        if path.suffix.lower() not in READERS:
+        if path.suffix.lower() not in SUPPORTED:
             self.source_status.setText(f"SummarEase reads {FORMATS} files. That file was not opened.")
             return
         if self.read_job:

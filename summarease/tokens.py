@@ -76,6 +76,7 @@ RADIUS_CONTROL = 6
 RADIUS_PANEL = 8
 CONTROL_TEXT = 20
 SPACED = 1              # letter spacing of the pane captions
+SUMMARY_CHARS = 120     # the summary uses its card's width up to this (owner: no empty strip beside it)
 READING_CHARS = 80      # a text line stops growing at about this many characters; the pane itself fills the window
 SUMMARY_SHARE = 0.55    # the Summary pane's share of the workspace at first, beside the extracted text alone
 THREE_SHARES = (0.34, 0.29, 0.37)   # Original, Extracted text and Summary at first, when the original is shown

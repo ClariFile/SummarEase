@@ -1,6 +1,26 @@
 # SummarEase status
 
-2026-12-06 · decision record 1.0 (1.1 proposed)
+2026-12-06 · decision record 1.1
+
+## Wider summary, Copy on the AI box, Casual and Exam briefs (2026-12-06, record 1.1, owner's choices)
+
+- **Asked:** the summary left an empty strip on the right of a wide window; a Copy button on the AI box; a second
+  brief style for exams that keeps the document's wording and only condenses it.
+- **Width:** the summary uses its card's width, up to about 120 characters a line (`SUMMARY_CHARS`); the extracted
+  text keeps 80.
+- **AI box:** its caption row holds the style switch (Casual · Exam, the shown one plain) and Copy, which puts the
+  finished brief on the clipboard headed "AI brief (style, level), written by AI from the document's own lines";
+  "Copied" shows for 1.5 s. Nothing is copied while the brief is still being written.
+- **Exam style:** the shared instructions now only forbid adding content; each brief's instruction adds the style.
+  Exam tells the model to copy the lines' words, terms and definitions, never use synonyms, and only join sentences
+  and drop filler, with the owner's own example. Trial offline on an invented text (Key points): the first prompt
+  still paraphrased ("underpins", "upkeep"); the stricter one kept the wording ("Software engineering is a
+  fundamental concept for application engineering and used in building application infrastructures"), 14 s. One
+  invented text: not an accuracy claim. Switching style rewrites the brief shown; the choice is kept.
+- **Record 1.1** written at the owner's request: C16 now records the brief from the Detailed lines (proposed
+  earlier), the two styles, and the AI box's Copy. Still open: an entry for the Original card's Office conversion.
+- **Checked:** full suite (206 passing; new tests for the styles reaching the model, the AI box's links, and Copy's
+  heading).
 
 ## Simpler window, automatic summaries, whole-sentence briefs (2026-12-06, owner's request)
 

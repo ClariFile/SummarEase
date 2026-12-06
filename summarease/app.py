@@ -80,6 +80,7 @@ SETTINGS_NOTE = ("Kept on this computer only: appearance, text size and OCR. Not
                  "you paste.")
 EMPTY_SUMMARY = "Open a file or paste text. Its summary appears here."
 SUMMARIZING = "Summarizing…"
+COPIED_MS = 1500          # how long the AI box says "Copied"
 log = logging.getLogger("summarease")
 HELP = """<p><b>SummarEase</b> summarizes documents and pasted text on this computer. It makes no network
 connections: nothing you open or paste leaves the computer.</p>
@@ -701,7 +702,7 @@ class ReadingView(QTextBrowser):
     """A pane's one scroll area. The view fills the pane; its text column starts at the pane's padding, in line with
     the controls above it, and stops at about READING_CHARS characters, so lines stay readable at any width."""
 
-    def __init__(self, accessible_name):
+    def __init__(self, accessible_name, chars=tk.READING_CHARS):
         super().__init__()
         self.setOpenLinks(False)
         self.setFrameShape(QFrame.NoFrame)
@@ -710,7 +711,7 @@ class ReadingView(QTextBrowser):
         font.setPixelSize(tk.TEXT_READING)
         sample = "the quick brown fox jumps over the lazy dog "     # the width of ordinary text, per character
         self.base_column = self.column = round(QFontMetrics(font).horizontalAdvance(sample) / len(sample)
-                                               * tk.READING_CHARS)
+                                               * chars)
         self.zoom = 1.0
 
     def set_html(self, html, keep_scroll=False):
@@ -1050,6 +1051,9 @@ class MainWindow(QMainWindow):
         self.ocr_on = self.settings.value("ocr", True, type=bool)
         self.brief_on = self.settings.value("brief", True, type=bool)
         self.show_text = self.settings.value("extracted", False, type=bool)   # the Extracted text box: for checking
+        style = self.settings.value("brief_style", "casual")
+        self.brief_style = style if style in present.STYLE_NAMES else "casual"   # casual, or exam: the document's wording
+        self.brief_copied = False
         if not self.ocr_on:
             os.environ[ocr.SWITCH_ENV] = "off"      # the workers inherit it: pictures are listed as not read
         self.motion = animations_enabled()
@@ -1247,7 +1251,7 @@ class MainWindow(QMainWindow):
         self.hint.setWordWrap(True)
         self.notice = label("", "notice")
         self.notice.setWordWrap(True)
-        self.summary_view = ReadingView("Summary")
+        self.summary_view = ReadingView("Summary", tk.SUMMARY_CHARS)
         self.summary_view.anchorClicked.connect(lambda url: self.follow(url, "summary"))
         self.notice.hide()                  # shown only when it has something to say (say)
         self.summary_pane = card("Summary", self.summary_view, self.summary_status,
@@ -1450,7 +1454,7 @@ class MainWindow(QMainWindow):
             if streaming:
                 s = replace(s, brief_text=s.brief_text[:self.brief_shown] + BRIEF_MARK)
             html = present.to_html(s, tk.THEMES[self.theme], self.details["summary"], self.brief_open,
-                                   self.shown_status)
+                                   self.shown_status, self.brief_style, self.brief_copied)
         else:
             streaming, html = False, self._placeholder(SUMMARIZING if self.source else EMPTY_SUMMARY)
         self.summary_view.set_html(html, keep_scroll)
@@ -1888,6 +1892,36 @@ class MainWindow(QMainWindow):
             QGuiApplication.clipboard().setText(present.as_text(self.summary))
             self.say(f"Copied the {LEVEL_NAMES[self.summary.level]} summary.")
 
+    def copy_brief(self):
+        """The AI brief on the clipboard, headed as AI-written (record 1.1). "Copied" shows in its place for a moment."""
+        s = self.summary
+        if not (s and s.brief_text) or self.brief_rid is not None:     # never half-written
+            return
+        head = present.COPIED_HEAD.format(style=present.STYLE_NAMES[self.brief_style], level=LEVEL_NAMES[s.level])
+        QGuiApplication.clipboard().setText(f"{head}\n\n{s.brief_text}")
+        self.brief_copied = True
+        self.render_summary(keep_scroll=True)
+        QTimer.singleShot(COPIED_MS, self._uncopied)
+
+    def _uncopied(self):
+        if self.brief_copied:
+            self.brief_copied = False
+            self.render_summary(keep_scroll=True)
+
+    def set_brief_style(self, style):
+        """Casual or Exam, from the AI box: kept, and this summary's brief is written again in it."""
+        if style not in present.STYLE_NAMES or style == self.brief_style:
+            return
+        self.brief_style = style
+        self.settings.setValue("brief_style", style)
+        s = self.summary
+        if s and self.brief_on:
+            self.engine.cancel()
+            s.brief_text, self.brief_shown, self.brief_rid, self.brief_copied = "", 0, None, False
+            self._write_brief()
+        self.render_summary(keep_scroll=True)
+        self.refresh_summary_controls()
+
     def copy_source(self):
         """The readable text, as shown (record C5, C6), with SummarEase's marks: OCR, notes, what couldn't be read."""
         if self.blocks:
@@ -2092,6 +2126,12 @@ class MainWindow(QMainWindow):
             self.details[where] = not self.details[where]
             (self.render_source if where == "source" else self.render_summary)(keep_scroll=True)
             return
+        if anchor == present.COPY_BRIEF:
+            self.copy_brief()
+            return
+        if anchor.startswith(present.STYLE_LINK):
+            self.set_brief_style(anchor[len(present.STYLE_LINK):])
+            return
         if anchor == present.BRIEF_LINES:
             self.brief_open = not self.brief_open
             self.render_summary(keep_scroll=True)
@@ -2183,7 +2223,7 @@ class MainWindow(QMainWindow):
             value.brief_lines = self.brief_lines or []
             self.details["summary"] = False
             self.engine.cancel()
-            self.brief_rid, self.brief_shown = None, 0
+            self.brief_rid, self.brief_shown, self.brief_copied = None, 0, False
             self._write_brief()
             self.render_summary()
             if self.motion and first:
@@ -2202,7 +2242,7 @@ class MainWindow(QMainWindow):
         if not (self.brief_on and brief.installed() and s) or self.brief_lines == []:
             return
         self._prepare_brief()
-        self.brief_rid = self.engine.write(self.doc_id, s.level)
+        self.brief_rid = self.engine.write(self.doc_id, s.level, self.brief_style)
         self.brief_started = time.monotonic()
         self.timer.start()
 

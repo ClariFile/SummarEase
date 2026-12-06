@@ -477,3 +477,25 @@ def test_with_motion_on_the_highlight_slides_the_view_glides_and_the_mark_fades_
     page.mark(1, [(0.1, 0.1, 0.5, 0.12)])
     assert page.mark_alpha < page.MARK_ALPHA                                          # fading in
     wait(lambda: page.mark_alpha == page.MARK_ALPHA)
+
+
+def test_the_ai_box_copies_the_brief_headed_as_ai_and_switches_style(window, monkeypatch, tmp_path):
+    from PySide6.QtCore import QSettings
+    from summarease import brief as brief_module
+    window.settings = QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat)     # never the person's own settings
+    window.paste_text("The invented committee met. It recommends two office days a week.")
+    wait(lambda: window.sum_job is None)
+    window.summary.brief_text = "Two office days a week are recommended."
+    window.brief_style = "casual"
+    window.render_summary()
+    window.follow(QUrl("#copy-brief"), "summary")
+    copied = QGuiApplication.clipboard().text()
+    assert copied.startswith("AI brief (Casual, Key points), written by AI") and copied.endswith("are recommended.")
+    assert window.brief_copied and "Copied" in window.summary_view.toPlainText()
+    asked = []
+    monkeypatch.setattr(brief_module, "installed", lambda: True)
+    monkeypatch.setattr(window.engine, "prepare", lambda *a: None)
+    monkeypatch.setattr(window.engine, "write", lambda doc, level, style: asked.append(style) or 7)
+    window.brief_on, window.brief_lines = True, None
+    window.follow(QUrl("#style-exam"), "summary")
+    assert asked == ["exam"] and window.summary.brief_text == "" and window.settings.value("brief_style") == "exam"

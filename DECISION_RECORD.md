@@ -1,6 +1,6 @@
 # Decision Record — SummarEase
 
-Version 1.0 · 2026-12-06
+Version 1.1 · 2026-12-06
 
 **Status:** authoritative. Only the owner can change it. Every change goes in the changelog at the end.
 Confirmed entries come from ClassiFile's decision record (A11) and the owner's decisions. Proposals are kept apart
@@ -114,10 +114,16 @@ by RapidOCR (PaddleOCR's detector and English recogniser, PP-OCRv5, on ONNX Runt
 **C16 AI brief** (confirmed in 1.0, was P3): the on-screen summary may be rewritten into flowing prose by a small
 local model (Phi-3.5-mini, int4, on ONNX Runtime through onnxruntime-genai), offline. A setting turns it on; it is
 on when a model is installed, and the summary is shown as its lines only when it is off or no model is installed.
-- It rewrites only the extractive summary's own lines and adds no content: its instructions forbid new facts,
-  numbers, names, dates or conclusions. The lines stay on screen with their references, so every claim can be
-  checked, and the brief is marked as AI-written (C8-style disclosure). The extractive summary is the base and is
-  unchanged (C13); the brief is an added view.
+- It rewrites only extractive summary lines and adds no content: its instructions forbid new facts, numbers,
+  names, dates or conclusions. It is written from the Detailed level's lines (at most 350 words) whatever level is
+  shown, so it works on short documents too; the level sets only its length (since 1.1). The lines it was written
+  from are shown on request with their references, and the shown level's lines stay on screen with theirs, so every
+  claim can be checked. The brief is marked as AI-written (C8-style disclosure). The extractive summary is the base
+  and is unchanged (C13); the brief is an added view.
+- Two styles, chosen in the brief's box and kept (since 1.1): *Casual*, in the model's own plain words (the
+  default), and *Exam*, for revision, which keeps the lines' own wording, terms and definitions and only joins
+  sentences and drops repetition and filler. Neither adds content; Exam is still the model's text, not word for word,
+  and is marked so.
 - Allowed as an ML library under the project rules: onnxruntime-genai (MIT), with onnxruntime already present. The
   model is public and MIT-licensed, compatible with AGPL-3.0.
 - The model is fetched once at setup (`python -m tools.fetch_llm_model`, about 2.6 GB) and given to the engine by
@@ -126,8 +132,9 @@ on when a model is installed, and the summary is shown as its lines only when it
   model is refused and the summary is shown as its lines only.
 - No document text is logged: the brief and the lines are never written to logs, tracked files or messages (rule
   8). A brief that fails never loses the summary; the lines are always shown.
-- Shown on screen only in v1. Copy and Export stay the extractive lines with their references (C14), because the
-  brief has no per-line reference; exporting the brief is a later decision.
+- The brief's box has its own Copy (since 1.1): it puts the finished brief on the clipboard, headed as written by
+  AI from the document's lines. The summary's Copy and Export stay the extractive lines with their references (C14),
+  because the brief has no per-line reference; exporting the brief is a later decision.
 - It is in the model's words, not the document's, and can occasionally rephrase something inexactly. Nothing is
   claimed about its faithfulness beyond the owner's trial (2026-12-06): on two invented documents the brief kept to
   the source at every level but for one small embellishment, offline, at tens of seconds per summary on the owner's
@@ -180,3 +187,9 @@ on when a model is installed, and the summary is shown as its lines only when it
   the lines (C14). New dependency onnxruntime-genai approved after a trial. C13 updated to point to C16. Chosen by
   the owner after the agent showed a grounded offline trial (fluent, mostly faithful, one small embellishment, tens
   of seconds per summary). Written by the agent at the owner's explicit request; authorized by the owner.
+- **1.1 (2026-12-06):** C16: the brief is written from the Detailed level's lines whatever level is shown (the
+  level sets its length), so Brief works on short documents; the lines it used are one click away. Two brief styles,
+  Casual (own words, the default) and Exam (the lines' own wording, only joined and trimmed, for revision), neither
+  adding content. The brief's box gets its own Copy, headed as AI-written; the summary's Copy and Export stay the
+  lines (C14). Chosen by the owner after the agent showed Exam on an invented text keeping the source's wording.
+  Written by the agent at the owner's explicit request; authorized by the owner.

@@ -40,15 +40,22 @@ DIGESTS = {
         "a12badd3fb56adb29bc7cfe03cf6fa7e3e19dd3d7602b85ce6ed63d424f5f222",
 }
 FILES = tuple(DIGESTS)
-SYSTEM = ("You are a careful summarizer. Rewrite the given points into a brief in your own words and sentences. "
-          "Use ONLY the information in the points: do not add facts, numbers, names, dates or conclusions that are "
-          "not there. Do not mention 'the document', 'the points' or 'the text'. Plain, clear English.")
+SYSTEM = ("You are a careful summarizer. Use ONLY the information in the points: do not add facts, numbers, names, "
+          "dates or conclusions that are not there. Do not mention 'the document', 'the points' or 'the text'.")
+# How a brief is written, chosen per brief (read with the level, after the document's lines): casual, in the model's
+# own plain words; exam, the document's own wording kept and only joined and trimmed, for revision.
+STYLES = {"casual": "in your own words and sentences, in plain, clear English",
+          "exam": "for exam revision. Keep the points' own wording: copy their words, terms and definitions exactly. "
+                  "Do not paraphrase and do not replace any word with a synonym. Only join related sentences "
+                  "(with 'and' or a comma) and drop repeated words and filler such as 'also' and 'as well'. "
+                  "Example: 'X is a fundamental concept for Y. It is also used in building Z as well.' becomes "
+                  "'X is a fundamental concept for Y and used in building Z.'"}
 LENGTH = {"brief": "one or two sentences", "key": "a short paragraph of 3 to 4 sentences",
           "detailed": "a few short paragraphs, one per section", "comprehensive": "a thorough summary of several "
           "paragraphs that covers every section"}
 MAX_NEW = {"brief": 100, "key": 220, "detailed": 420, "comprehensive": 640}   # tokens per level, then the
 TAIL = 80               # sentence under way is finished, within this many more; past that, it is cut (whole_sentences)
-SUFFIX_ROOM = 64        # tokens for the level's instruction after the document's lines
+SUFFIX_ROOM = 192       # tokens for the level and style instruction after the lines (exam: 125, measured)
 CHUNK = 64              # the lines are read in chunks, so a new document can interrupt the reading
 PREPARE_LIMIT = 180     # seconds to check and load the model and read a document's lines
 WRITE_LIMIT = 240       # seconds from Summarize to the brief's last word (it may wait for the reading first)
@@ -111,13 +118,14 @@ def prefix_for(lines):
     return f"<|system|>\n{SYSTEM}<|end|>\n<|user|>\nPoints:\n{points}\n\n"
 
 
-def suffix_for(level):
-    """The level's instruction: all that is read when Summarize is pressed."""
-    return f"Write {LENGTH.get(level, LENGTH['key'])} that captures these points.<|end|>\n<|assistant|>\n"
+def suffix_for(level, style="casual"):
+    """The level's and the style's instruction: all that is read for each brief."""
+    return (f"Write {LENGTH.get(level, LENGTH['key'])} that captures these points, "
+            f"{STYLES.get(style, STYLES['casual'])}.<|end|>\n<|assistant|>\n")
 
 
 def serve(conn):
-    """The model's process. Messages in: ("prepare", doc, source), ("write", request, doc, level), ("cancel",),
+    """The model's process. Messages in: ("prepare", doc, source), ("write", request, doc, level[, style]), ("cancel",),
     ("stop",). Out: ("lines", doc, lines), ("prepared", doc), ("chunk", request, text), ("done", request),
     ("failed", request, reason), ("missing",). A new document stops the reading or writing in progress; a write or a
     cancel waits for the reading of its document to finish."""
@@ -166,12 +174,12 @@ def serve(conn):
                     gen, doc, size = g, doc_id, len(ids)
                     conn.send(("prepared", doc_id))
             elif kind == "write":
-                _, rid, doc_id, level = msg
+                _, rid, doc_id, level, *style = msg
                 if doc != doc_id or gen is None or not size:
                     conn.send(("failed", rid, "the document's lines aren't ready"))
                     continue
                 gen.rewind_to(size)
-                gen.append_tokens(tok.encode(suffix_for(level)))
+                gen.append_tokens(tok.encode(suffix_for(level, *style)))
                 stream, n, last = tok.create_stream(), 0, ""
                 limit = MAX_NEW.get(level, MAX_NEW["key"])
                 while not gen.is_done() and n < limit + TAIL:
@@ -222,9 +230,9 @@ class Engine:
         self.reading = (doc, time.monotonic() + PREPARE_LIMIT)
         self.writing = None
 
-    def write(self, doc, level):
+    def write(self, doc, level, style="casual"):
         self.rid += 1
-        self._send(("write", self.rid, doc, level))
+        self._send(("write", self.rid, doc, level, style))
         self.writing = (self.rid, time.monotonic() + WRITE_LIMIT)
         return self.rid
 

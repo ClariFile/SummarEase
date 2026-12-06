@@ -53,8 +53,11 @@ def test_the_prompt_holds_only_the_lines_and_forbids_invention():
     lines = brief_source(src_of())
     p = brief.prefix_for(lines)
     assert all(l.text in p for l in lines)
-    assert "ONLY the information in the points" in p and "do not add facts" in p and "your own words" in p
-    assert brief.suffix_for("brief") != brief.suffix_for("key")         # the level sets only the length
+    assert "ONLY the information in the points" in p and "do not add facts" in p
+    assert brief.suffix_for("brief") != brief.suffix_for("key")         # the level sets the length
+    assert "your own words" in brief.suffix_for("key")                  # casual, the default
+    exam = brief.suffix_for("key", "exam")                              # exam: the document's wording, condensed
+    assert "own wording" in exam and "Do not paraphrase" in exam and "your own words" not in exam
     assert brief.MAX_NEW["brief"] < brief.MAX_NEW["key"] < brief.MAX_NEW["detailed"] < brief.MAX_NEW["comprehensive"]
 
 
@@ -149,6 +152,19 @@ def test_a_brief_cut_by_the_hard_limit_loses_only_its_unfinished_sentence():
     assert brief.whole_sentences("It covers routing. It covers forwarding, with a focus on the role of the") ==         "It covers routing."
     assert brief.whole_sentences("Version 3.5 is out.") == "Version 3.5 is out."
     assert brief.whole_sentences("one unfinished thought") == "one unfinished thought"   # nothing else to show
+
+
+def test_the_style_is_read_with_each_brief(served, monkeypatch):
+    send, until = served
+    asked = []
+    monkeypatch.setattr(brief, "suffix_for", lambda level, style="casual": asked.append((level, style)) or "go")
+    send(("prepare", 1, src_of()))
+    until("prepared")
+    send(("write", 1, 1, "key", "exam"))
+    until("done")
+    send(("write", 2, 1, "key"))                                        # an older caller: casual
+    until("done")
+    assert asked == [("key", "exam"), ("key", "casual")]
 
 
 def test_a_new_document_or_cancel_stops_a_brief_being_written(served):
@@ -251,6 +267,20 @@ def test_the_brief_comes_first_then_its_lines_on_request_then_the_level_word_for
     opened = present.to_html(s, t, brief_open=True)
     assert all(f'href="#l{l.id}"' in opened for l in s.brief_lines)    # each line it used, with its reference
     assert "Hide them" in opened
+
+
+def test_the_brief_box_offers_copy_and_the_two_styles():
+    s = summarize(src_of(), "key")
+    s.brief_lines = brief_source(src_of())
+    s.brief_text = "Remote staff are happier but less connected."
+    t = tk.THEMES["light"]
+    casual = present.to_html(s, t, brief_style="casual")
+    assert f'href="{present.COPY_BRIEF}"' in casual and f'href="{present.STYLE_LINK}exam"' in casual
+    assert f'href="{present.STYLE_LINK}casual"' not in casual and "Written by AI" in casual   # the shown one is plain
+    exam = present.to_html(s, t, brief_style="exam", copied=True)
+    assert "Condensed by AI" in exam and "Copied" in exam and present.COPY_BRIEF not in exam
+    writing = present.to_html(s, t, brief_status="Writing…", brief_style="casual")
+    assert present.COPY_BRIEF not in writing                            # nothing half-written is copied
 
 
 def test_while_it_is_written_the_summary_says_so():

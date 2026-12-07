@@ -1,6 +1,6 @@
 # Decision Record — SummarEase
 
-Version 1.2 · 2026-12-06
+Version 1.3 · 2026-12-07
 
 **Status:** authoritative. Only the owner can change it. Every change goes in the changelog at the end.
 Confirmed entries come from ClassiFile's decision record (A11) and the owner's decisions. Proposals are kept apart
@@ -149,7 +149,7 @@ on when a model is installed, and the summary is shown as its lines only when it
 
 - **P4 Evaluation** (carried over from ClassiFile's record, B6): page references do not prove that a summary keeps
   the meaning. Kept meaning and qualifications must be checked. The plan is in `EVALUATION.md`.
-- **P5 The reader:** see `READER.md` (option (a) was taken in M0; the copy is ClassiFile's tag `reader-v6`).
+- **P5 The reader:** see `READER.md` (option (a) was taken in M0; the copy is ClassiFile's tag `reader-v7`, first `reader-v6`).
 
 ## Changelog
 
@@ -204,3 +204,6 @@ on when a model is installed, and the summary is shown as its lines only when it
   Exam drifted into the model's own words on a long document written in one pass from 350 words; the agent showed
   the checked version on an invented text keeping the source's wording. Written by the agent at the owner's
   explicit request; authorized by the owner.
+- **1.3 (2026-12-07):** P5 corrected: the copied reader is ClassiFile's tag `reader-v7` (since 2026-10-26), not
+  `reader-v6`, as `READER.md` and `summarease/reader/SOURCE.md` already said. No rule changed. Written by the agent at
+  the owner's explicit request; authorized by the owner.

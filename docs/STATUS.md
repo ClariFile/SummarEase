@@ -66,6 +66,9 @@
   decks or the owner's own would be the next check); the mark's position on slides actually drawn by PowerPoint
   (tested with stand-in pages of the slide's proportions; not run against Office here, to avoid launching it
   unasked); timings on other machines.
+- **Owner's answers (2026-12-07):** the whole chart abstains when any series is conflicting or malformed (accuracy
+  first); record 1.3 corrects P5 to `reader-v7`; a record entry for figure analysis was proposed, waiting for the
+  owner's confirmation; the research prompt was deleted, unanswered, at the owner's request; nothing pushed.
 - **Checked:** full suite (256 passing, 208 before; new: `tests/test_figures.py`, `tests/test_figures_app.py`).
 
 ## Summarize button back; Exam briefs checked against the document (2026-12-06, record 1.2, owner's choices)

@@ -95,7 +95,8 @@ class Series:
     values: dict        # {point index: Decimal}
     count: int          # ptCount: how many points the chart has room for
     missing: list       # point indices with no value (never zero)
-    state: str          # literal | corroborated | cache_only | workbook_only | external | conflicting | malformed | unavailable
+    state: str          # literal | corroborated | cache_only | workbook_only | external | conflicting | malformed
+                        # | unavailable
     percent: bool = False
     prefix: str = ""    # what the number format shows before the number (a currency sign) ...
     suffix: str = ""    # ... and after it (a unit written into the format, such as " mm")
@@ -840,7 +841,8 @@ def _claims(fig, withhold):
                          f"{'+' if pct > 0 else ''}{_plain(pct)}%{ROUNDED if rounded else ''}")
                 derivation += f"; {_plain(change)} ÷ {_plain(vals[0])} × 100 = {_plain(pct)}"
             else:
-                text += f"; no percentage change, because the starting value is {'zero' if vals[0] == 0 else 'negative'}"
+                start = 'zero' if vals[0] == 0 else 'negative'
+                text += f"; no percentage change, because the starting value is {start}"
             add("exam", text + ".", [0, last], ("pct_change", s.order, vals[0], vals[-1], change, pct), derivation)
         if hi == lo:
             add("takeaway", f"{name} is {show(s, hi)} in every category.", top, ("equal", s.order, hi))
@@ -848,7 +850,8 @@ def _claims(fig, withhold):
         if fig.kind == "line" and steady:      # its ends are its extremes, already said
             continue
         add("takeaway", f"{name}: highest in {cat(top)} ({show(s, hi)}), lowest in {cat(bottom)} ({show(s, lo)}).",
-            top + bottom, ("extremes", s.order, tuple(labels[i] for i in top), hi, tuple(labels[i] for i in bottom), lo))
+            top + bottom,
+            ("extremes", s.order, tuple(labels[i] for i in top), hi, tuple(labels[i] for i in bottom), lo))
         if fig.kind != "line":
             gap, pct = hi - lo, None
             text = f"{name}: highest − lowest = {show(s, hi)} − {show(s, lo)} = {_diff(s, gap)}"

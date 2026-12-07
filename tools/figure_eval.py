@@ -224,7 +224,8 @@ def expect(spec, outcome):
 
 
 def triples(spec):
-    return {(name, spec["cats"][i], _d(v)) for name, vals in spec["series"] for i, v in enumerate(vals) if v is not None}
+    return {(name, spec["cats"][i], _d(v))
+            for name, vals in spec["series"] for i, v in enumerate(vals) if v is not None}
 
 
 def got_triples(fig):
@@ -427,7 +428,8 @@ def main():
     print(f"\nMemory: the worker's committed bytes, its job object's peak minus its level before analysis (Windows; "
           f"cap {figures.MEMORY // 2**20} MiB, set: {capped}): 1-chart deck "
           f"{'unavailable' if peak(res) is None else f'{peak(res):.1f} MiB'}; first locked deck "
-          f"{'unavailable' if big is None else f'{big:.1f} MiB'}. Cancellation: {cancel_s * 1000:.1f} ms from cancel() to "
+          f"{'unavailable' if big is None else f'{big:.1f} MiB'}. "
+          f"Cancellation: {cancel_s * 1000:.1f} ms from cancel() to "
           f"the worker gone, cancelled mid-analysis of a 50-chart heavy deck: {mid}.")
     print(f"\n{'All gates pass.' if not failed else f'{failed} gate(s) FAILED.'}")
     return 1 if failed else 0

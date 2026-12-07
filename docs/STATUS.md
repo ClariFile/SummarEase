@@ -1,6 +1,72 @@
 # SummarEase status
 
-2026-12-06 · decision record 1.2
+2026-12-07 · decision record 1.2
+
+## Visual explanations: native PowerPoint charts read as data (2026-12-07, owner's task file; prototype 0.1)
+
+- **Asked:** the owner's task file at the root (`SummarEase_Figure_Understanding_Agent_Prompt.md`): an offline,
+  evidence-grounded prototype for native editable PPTX bar/column and line charts, with deterministic takeaways and
+  exam notes, source navigation, a bounded worker and a locked evaluation; stop after it.
+- **Not in the record yet:** the record has no entry for figure analysis. It adds no dependency, model or network use
+  and leaves Copy, Export and the AI brief unchanged; an entry is proposed to the owner, not written.
+- **What it does:** a **Figures** button opens a *Visual explanations* card beside the Summary (a tab on a narrow
+  window). Off by default and not remembered: analysis runs only when asked, in a worker, for the open file. Each
+  chart: slide and figure number, title, type, status, takeaways, exam notes, its values as stored (a table), the
+  axis titles quoted, and notes on what it can't say. "Show on slide" goes to the slide in the Original card and marks
+  the chart only where the place is known (drawn by PowerPoint, the slide's proportions, not rotated or flipped);
+  otherwise the slide is shown unmarked, or, with no pages drawn, the place is named.
+- **How (`summarease/figures.py`, SummarEase's own; the copied reader is unchanged):** charts are found through
+  `presentation.xml`'s slide order, each slide's shape tree (groups and `mc:AlternateContent` included) and the
+  graphic frames' chart relationships, never by listing chart parts; a repeated chart keeps each occurrence's
+  anchor. Supported: one 2-D clustered bar/column or standard line group, one category axis and one linear value
+  axis, matched by axis IDs. Unsupported and named, with no numbers: stacked, 100%, 3-D, pie, doughnut, area,
+  scatter, radar, combinations, secondary or logarithmic axes, date axes, multi-level categories, pivot charts and
+  the newer chartex kinds. Withheld (values shown, no takeaway): display units, filtered series, unknown chart
+  extensions, series with differing categories. Points are matched by `c:pt idx`, never by position; a missing point
+  stays missing, never zero.
+- **Data:** literal values, or the chart's stored copy checked against its embedded workbook's stored cells (a
+  one-row or one-column reference; formulas never run, said "not recalculated"). Cache alone, workbook alone or an
+  external link (never opened) give takeaways marked *partial*, with the reason. A disagreement, or broken data in
+  any series, withholds every takeaway of that chart (`conflicting`); hidden workbook cells withhold that series.
+- **Claims:** fixed rules with `Decimal`: highest/lowest (ties named), range and "x% higher" over a positive base;
+  a line's change, percentage change over a positive start, and a steady rise or fall. Percent-formatted values give
+  differences in percentage points and no percentage change. Rounding (1 decimal place, half up) is said. Units come
+  only from the number format (`$`, `€`, `0" mm"`); axis titles are quoted, never turned into units. Each claim
+  lists its evidence IDs (series/point indices, XML locators, workbook cells) and its derivation. Every analysed
+  chart notes that it shows values, not causes.
+- **Bounds:** 50 figures per request, 10,000 package entries, 256 MiB inflated package, 8 MiB per XML part, 32 MiB
+  per nested workbook, XML depth 128, 10,000 points per figure, read while inflating (declared sizes not trusted);
+  no DTDs or entities; relationship targets outside the package refused; nothing extracted or written. 2 s per
+  figure (checked between steps), 15 s per document (the worker's hard limit), committed memory capped at 256 MiB by
+  a Windows job object (a test shows an over-cap allocation fails). Each figure is sent as it finishes, so a stopped
+  or timed-out run keeps only finished ones and says the rest weren't analysed. A result for another file is dropped
+  (session numbers). Logs: counts, times and fixed reasons only.
+- **Locked evaluation** (`python -m tools.figure_eval`; seed 20261207; gates frozen in the file before the first
+  run; 101 occurrences in 3 decks: 30 bar/column, 30 line, 20 problematic, 20 unsupported, plus a repeated
+  occurrence; and 20 negative-control slides). All synthetic, hand-built XML; ground truth worked out from the specs
+  alone. All 16 gates pass on this machine (Windows 11, Intel 6th-gen family 6 model 158, 12 logical CPUs, 15.8 GiB):
+  detection 101/101 (precision) and 60/60 supported (recall); type 60/60; associations 60/60; emitted claims 267/267
+  correct; coverage 296/296 applicable facts; anchors 101/101; 0 claims in the 33 cases needing abstention; conflicts
+  2/2 reported; 0 detections on negative slides; warm per-chart p95 5.4 ms (303 timings); incremental worker peak
+  1.1 MiB (1-chart deck), 17.2 MiB (35-chart deck); cancellation 0.2 ms, mid-analysis; 0 source changes, network
+  attempts or log records. Outcomes: bar/column 30 correct; line 30; problematic 21 (20 + the repeat); unsupported
+  20; nothing wrong, abstained in error, skipped or missed.
+- **Wrong answers found and fixed:** the first locked run failed 2 gates: a conflict or broken data in one series
+  withheld only that series, so 4 charts still gave takeaways for their other series. Fixed in the code (the whole
+  chart now abstains); the gates and ground truth were not changed. Also fixed: the memory reading measured the whole
+  process (a handle passed as a 32-bit integer), now checked against a known 30 MiB allocation; the worker no longer
+  loads the reader and PyMuPDF.
+- **Baseline:** the existing text path states none of the 296 facts (the reader skips charts); 0 of 546 supported
+  values appear with their category in the extracted slide text. One run straight after the window tests (PowerPoint
+  conversions still running) measured p95 56 ms and a 3.5 s cold start; a quiet re-run gave the numbers above.
+- **Regressions checked:** reader records, readable text, all four levels and Copy/Export paragraphs of the
+  synthetic DOCX/PPTX/ODT are identical before and after (hashed); the reader copy check passes; the AI brief's
+  inputs and Copy/Export code are untouched, and a test checks no figure fact reaches the summary or its source.
+- **Pending (not claimed):** real decks saved by PowerPoint (the fixtures are hand-built XML; openly licensed public
+  decks or the owner's own would be the next check); the mark's position on slides actually drawn by PowerPoint
+  (tested with stand-in pages of the slide's proportions; not run against Office here, to avoid launching it
+  unasked); timings on other machines.
+- **Checked:** full suite (256 passing, 208 before; new: `tests/test_figures.py`, `tests/test_figures_app.py`).
 
 ## Summarize button back; Exam briefs checked against the document (2026-12-06, record 1.2, owner's choices)
 

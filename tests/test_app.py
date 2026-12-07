@@ -172,8 +172,8 @@ def test_wide_windows_show_three_cards_narrow_windows_use_tabs(window, tmp_path)
     window.resize(2000, 800)      # offscreen fonts are larger than on screen
     QApplication.processEvents()
     assert window.stack.currentWidget() is window.splitter and window.original_pane.isVisible()
-    original, source, summary = window.splitter.sizes()
-    assert summary > original > source > 0                              # Summary widest
+    original, source, summary, figures = window.splitter.sizes()
+    assert summary > original > source > 0 and figures == 0             # Summary widest; Figures only when asked
     heads = [p.title.mapTo(window, p.title.rect().topLeft()).y() for p in
              (window.original_pane, window.source_pane, window.summary_pane)]
     assert len(set(heads)) == 1                                         # the three titles line up
@@ -256,12 +256,13 @@ def test_the_tab_order_follows_the_screen(window):
     order, w = [], window.open_button
     w.setFocus()
     wait(lambda: window.sum_job is None)
-    for _ in range(20):
+    for _ in range(21):
         order.append(w)
         w = w.nextInFocusChain()
         while not (w.focusPolicy() & 0x1) or not w.isVisibleTo(window) or not w.isEnabled():  # Tab skips these
             w = w.nextInFocusChain()
-    assert order[:19] == [window.open_button, window.settings_button, window.help_button, window.input_switch,
+    assert order[:20] == [window.open_button, window.figures_button, window.settings_button, window.help_button,
+                          window.input_switch,
                           window.editor, window.paste_button, window.text_copy, window.text_clear,
                           window.source_copy, window.source_export, window.find_field, window.find_prev,
                           window.find_after, window.source_view, window.copy_button, window.export_button,

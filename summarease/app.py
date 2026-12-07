@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from . import brief, export, present
+from . import brief, export, figures, present
 from . import tokens as tk
 from .original import OFFICE, index, locate, render_bytes, render_file
 from .readable import DETAILS, from_record, from_text, to_html
@@ -81,6 +81,10 @@ SETTINGS_NOTE = ("Kept on this computer only: appearance, text size and OCR. Not
 EMPTY_SUMMARY = "Open a file or paste text. Its summary appears here."
 SUMMARIZING = "Summarizing…"
 COPIED_MS = 1500          # how long the AI box says "Copied"
+FIGURES = "Visual explanations"
+FIGURES_ONLY_PPTX = ("This document is not a PowerPoint file. Visual explanations read native charts in PowerPoint "
+                     "(.pptx) files only, for now: this document's figures are not analysed.")
+FIGURES_NONE = "Open a PowerPoint file to see its charts explained here."
 log = logging.getLogger("summarease")
 HELP = """<p><b>SummarEase</b> summarizes documents and pasted text on this computer. It makes no network
 connections: nothing you open or paste leaves the computer.</p>
@@ -95,6 +99,10 @@ it is written on this computer by a local model, from those lines, in its own wo
 inexactly, so the lines it used are one click away. Your documents are only read, never changed.
 Pasted text is kept in memory only. Copy and Export make nothing unless you ask: an export is a new file, saved where
 you choose, and never replaces a file.</p>
+<p><b>Figures</b> opens Visual explanations: when you ask, the open PowerPoint file's charts are read as data, on
+this computer. Each takeaway and exam note is worked out by fixed rules, not by AI, and says which stored values it
+uses; what can't be checked is said, and unsupported charts are named, not guessed at. Only bar, column and line
+charts are analysed for now. Nothing from it goes into the summary, Copy, Export or the AI brief.</p>
 <p>OCR (reading text in pictures): {ocr}. Text read by OCR is marked, and what couldn't be read is said. A copied
 picture can be pasted, and a file, picture or text dropped on the window; a pasted or dropped picture is read in
 memory and not stored.</p>
@@ -140,6 +148,7 @@ QPushButton#quiet {{ border-color: transparent; color: {t['secondary']}; }}
 QPushButton#quiet:hover {{ color: {t['text']}; }}
 QPushButton#quiet:disabled {{ border-color: transparent; }}
 QPushButton#quiet:focus {{ border: {tk.HAIR + 1}px solid {t['accent']}; }}
+QPushButton#quiet:checked {{ color: {t['text']}; background: {t['pressed']}; }}
 QPlainTextEdit#editor {{ background: transparent; border: none; font-size: {tk.TEXT_READING}px;
                          selection-background-color: {t['selection']}; selection-color: {t['text']}; }}
 QLineEdit {{ border: {tk.HAIR}px solid {t['control']}; border-radius: {tk.RADIUS_CONTROL}px; background: {t['base']};
@@ -1120,6 +1129,11 @@ class MainWindow(QMainWindow):
         self.text_loaded = None                                     # the text the source was made from
         self.pages_status = ""                                      # the Original card's status for the file
         self.quiet_switch = False
+        # Visual explanations (figures.py): the open file's charts, read on request in a worker, kept for this
+        # session only; a result for another file (another session) is dropped
+        self.show_figures = False
+        self.fig_job, self.figs, self.fig_file, self.fig_rev = None, [], None, None
+        self.fig_session, self.fig_problem = 0, ""
 
         # top bar: the app, what is open, and the few things that are not about one card
         self.doc_label = ElidedLabel("docname")
@@ -1135,7 +1149,12 @@ class MainWindow(QMainWindow):
         self.settings_button.clicked.connect(self.show_settings)
         self.help_button = QPushButton("Help")
         self.help_button.clicked.connect(self.show_help)
-        for b in (self.settings_button, self.help_button):
+        self.figures_button = QPushButton("Figures")
+        self.figures_button.setToolTip("Visual explanations: the open PowerPoint file's charts, read as data, with "
+                                       "takeaways and exam notes you can check")
+        self.figures_button.setCheckable(True)
+        self.figures_button.toggled.connect(self.set_show_figures)
+        for b in (self.figures_button, self.settings_button, self.help_button):
             b.setObjectName("quiet")
         header = QHBoxLayout()
         header.setSpacing(tk.RELATED)
@@ -1145,6 +1164,7 @@ class MainWindow(QMainWindow):
         header.addSpacing(tk.GROUP)
         header.addWidget(self.cancel_button)
         header.addWidget(self.open_button)
+        header.addWidget(self.figures_button)
         header.addWidget(self.settings_button)
         header.addWidget(self.help_button)
 
@@ -1288,6 +1308,16 @@ class MainWindow(QMainWindow):
         self.summary_pane = card("Summary", self.summary_view, self.summary_status,
                                  right=[self.copy_button, self.export_button], rows=[self.level, meaning, self.notice])
 
+        # Visual explanations card: the open file's charts, on request
+        self.figures_status = ElidedLabel("cardstatus")
+        self.figures_view = ReadingView(FIGURES, tk.SUMMARY_CHARS)
+        self.figures_view.anchorClicked.connect(self.follow_figure)
+        self.figures_close = QPushButton("Close")
+        self.figures_close.setObjectName("quiet")
+        self.figures_close.setAccessibleName("Close the visual explanations")
+        self.figures_close.clicked.connect(lambda: self.figures_button.setChecked(False))
+        self.figures_pane = card(FIGURES, self.figures_view, self.figures_status, right=[self.figures_close])
+
         # workspace: side by side, or tabs when narrow
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.setHandleWidth(tk.GROUP)
@@ -1311,11 +1341,13 @@ class MainWindow(QMainWindow):
         page.setLayout(column)
         self.setCentralWidget(page)
         self.overlay = DropOverlay(self)
-        self.focus_order = (self.cancel_button, self.open_button, self.settings_button, self.help_button,
+        self.focus_order = (self.cancel_button, self.open_button, self.figures_button, self.settings_button,
+                 self.help_button,
                  self.input_switch, self.original_view, self.editor, self.paste_button, self.text_copy,
                  self.text_clear, self.source_copy, self.source_export, self.find_field, self.find_prev,
                  self.find_after, self.back_button, self.source_view, self.copy_button, self.export_button,
-                 self.level, self.summarize_button, self.style_switch, self.summary_view)    # the screen's order
+                 self.level, self.summarize_button, self.style_switch, self.summary_view, self.figures_close,
+                 self.figures_view)    # the screen's order
         self._tab_order()
 
         QShortcut(QKeySequence.Paste, self, lambda: self.paste())
@@ -1353,10 +1385,12 @@ class MainWindow(QMainWindow):
         if narrow == self.narrow and not force:
             return
         self.narrow = narrow
-        panes = ((self.original_pane, "Original"), (self.source_pane, "Extracted text"), (self.summary_pane, "Summary"))
+        panes = ((self.original_pane, "Original"), (self.source_pane, "Extracted text"), (self.summary_pane, "Summary"),
+                 (self.figures_pane, "Figures"))
         for p, _ in panes:
             p.title.setVisible(not narrow)
-        shown = [(p, name) for p, name in panes if p is not self.source_pane or self.show_text]
+        on = {self.source_pane: self.show_text, self.figures_pane: self.show_figures}
+        shown = [(p, name) for p, name in panes if on.get(p, True)]
         current = self.tabs.currentWidget()
         self.tabs.clear()
         if narrow:
@@ -1369,9 +1403,12 @@ class MainWindow(QMainWindow):
             for p, _ in panes:
                 self.splitter.addWidget(p)
             self.source_pane.setVisible(self.show_text)
+            self.figures_pane.setVisible(self.show_figures)
             self.original_pane.show()
             self.summary_pane.show()
             shares = tk.THREE_SHARES if self.show_text else (tk.TWO_SHARES[0], 0, tk.TWO_SHARES[1])
+            shares = (*shares, shares[2]) if self.show_figures else (*shares, 0)    # beside the Summary, as wide
+            shares = [s / sum(shares) for s in shares]
             # once the splitter has its new width: sized now, the shares would be squeezed by the old one
             QTimer.singleShot(0, lambda: self.splitter.setSizes([int(self.splitter.width() * s) for s in shares]))
             self.stack.setCurrentWidget(self.splitter)
@@ -1397,6 +1434,7 @@ class MainWindow(QMainWindow):
             w.set_colors(t)
         self.render_source(keep_scroll=True)
         self.render_summary(keep_scroll=True)
+        self.render_figures(keep_scroll=True)
         self.overlay.update()
 
     def set_theme_choice(self, choice):
@@ -1712,6 +1750,7 @@ class MainWindow(QMainWindow):
             self.file_input = (blocks, source, name, status)
         if original is not None:
             self._start_original(original, sha256, record)
+            self._figure_file(original, sha256)
         self._prepare_brief()
         self.doc_label.set_full(name or "")
         self.setWindowTitle(f"{name} - SummarEase" if name else "SummarEase")
@@ -1995,7 +2034,8 @@ class MainWindow(QMainWindow):
         self.export_button.setEnabled(self.summary is not None and not self.export_job)
         self.source_copy.setEnabled(bool(self.blocks))
         self.source_export.setEnabled(bool(self.blocks) and not self.export_job)
-        self.cancel_button.setVisible(any((self.read_job, self.sum_job, self.export_job)) or self.brief_rid is not None)
+        self.cancel_button.setVisible(any((self.read_job, self.sum_job, self.export_job, self.fig_job))
+                                      or self.brief_rid is not None)
 
     def tell(self, what, text):
         self.say(text) if what == "summary" else self.source_status.setText(text)
@@ -2053,6 +2093,12 @@ class MainWindow(QMainWindow):
                 self.summary.brief_text = ""
             self.render_summary(keep_scroll=True)
             self.say("Stopped the AI brief. The lines are shown.")
+        if self.fig_job:
+            self.fig_job.cancel()
+            self.fig_job = None
+            self.fig_problem = ("Stopped. The figures finished before then are shown; the rest were not analysed. "
+                                "Close and open Figures to analyse them again.")
+            self.render_figures(keep_scroll=True)
         if self.export_job:
             self.export_job.cancel()
             what = self.exporting[1]
@@ -2103,10 +2149,11 @@ class MainWindow(QMainWindow):
         self.settings.setValue("zoom", self.source_view.zoom)
 
     def _apply_zoom(self, zoom):
-        for view in (self.source_view, self.summary_view):
+        for view in (self.source_view, self.summary_view, self.figures_view):
             view.zoom = round(min(ZOOM_MAX, max(ZOOM_MIN, zoom)), 2)
         self.render_source(keep_scroll=True)
         self.render_summary(keep_scroll=True)
+        self.render_figures(keep_scroll=True)
 
     def anchors(self):
         """{anchor name: position} in the Source pane's text, found once per rendering."""
@@ -2209,6 +2256,129 @@ class MainWindow(QMainWindow):
         glide(bar, after, self.motion, done=lambda: setattr(self, "syncing", False))
         return result
 
+    # -- Visual explanations --------------------------------------------------------------------------------------
+    def set_show_figures(self, on):
+        """Show or hide the Visual explanations card (the Figures button). Shown, it reads the open file's charts,
+        once per file; hidden, a reading under way stops. Not kept between sessions: opt-in each time."""
+        if self.figures_button.isChecked() != on:
+            self.figures_button.setChecked(on)
+            return
+        self.show_figures = on
+        self._layout_panes(force=True)
+        if on:
+            self.start_figures()
+            if self.narrow:
+                self.tabs.setCurrentWidget(self.figures_pane)
+        elif self.fig_job:
+            self.fig_job.cancel()
+            self.fig_job = None
+            self.figs, self.fig_rev = [], None        # incomplete: read again next time
+        self.render_figures()
+        self.refresh_buttons()
+
+    def _figure_file(self, original, sha256):
+        """A new file is open: another file's figures go, and its own are read if the card is shown."""
+        kind, value = original
+        new = (value, sha256) if kind == "file" else None
+        if new == self.fig_file:
+            return
+        if self.fig_job:
+            self.fig_job.cancel()
+            self.fig_job = None
+        self.fig_file, self.figs, self.fig_rev, self.fig_problem = new, [], None, ""
+        self.fig_session += 1
+        if self.show_figures:
+            self.start_figures()
+        self.render_figures()
+
+    def start_figures(self):
+        if self.fig_job or not self.fig_file or Path(self.fig_file[0]).suffix.lower() != ".pptx" \
+                or self.fig_rev == self.fig_file[1]:
+            return
+        self.figs, self.fig_problem = [], ""
+        self.fig_job = Job(figures.run, self.fig_file[0], self.fig_file[1], self.fig_session,
+                           time_limit=figures.TOTAL_SECONDS)
+        self.timer.start()
+        self.refresh_buttons()
+
+    def _figures_done(self, outcome):
+        state, value = outcome
+        if state == "ok":
+            self.fig_rev = self.fig_file[1] if self.fig_file else None
+            log.info("figures: %d found, %d analysed, %.1f s, memory cap %s", value["figures"],
+                     sum(f.status in ("supported", "partial") for f in self.figs), value["seconds"],
+                     "on" if value["capped"] else "off")
+        else:
+            done = f" The {len(self.figs)} figure{'s' * (len(self.figs) != 1)} finished before then are shown." \
+                if self.figs else ""
+            self.fig_problem = f"Figures couldn't all be read: {value}.{done} The rest were not analysed."
+            log.info("figures failed: %s, %d done", value, len(self.figs))     # fixed reasons, never document text
+        self.render_figures(keep_scroll=True)
+        self.refresh_buttons()
+
+    def render_figures(self, keep_scroll=False):
+        if not self.show_figures or self.theme is None:
+            return
+        f = self.fig_file
+        if not f:
+            self.figures_view.set_html(self._placeholder(FIGURES_NONE), keep_scroll)
+            self.figures_status.setText("")
+            return
+        if Path(f[0]).suffix.lower() != ".pptx":
+            self.figures_view.set_html(self._placeholder(FIGURES_ONLY_PPTX), keep_scroll)
+            self.figures_status.setText("Not analysed")
+            return
+        n = len(self.figs)
+        if self.fig_job:
+            status = f"Reading the charts… {n} so far" if n else "Reading the charts…"
+        elif self.fig_rev == f[1] and not n:
+            status = "No charts found"
+        else:
+            done = sum(x.status in ("supported", "partial") for x in self.figs)
+            status = f"{n} figure{'s' * (n != 1)} · {done} analysed"
+        self.figures_status.setText(status)
+        empty = "This file has no native charts on its slides." if self.fig_rev == f[1] and not n else ""
+        self.figures_view.set_html(figures.to_html(self.figs, tk.THEMES[self.theme],
+                                                   problem=self.fig_problem or empty), keep_scroll)
+
+    def follow_figure(self, url):
+        anchor = url.toString()
+        fig = next((x for x in self.figs if anchor == f"{figures.LINK}{x.id}"), None)
+        if fig is not None:
+            self.show_figure(fig)
+
+    def figure_box(self, fig):
+        """The figure's place on its drawn slide, as shares of the page, only where the mapping is known to hold:
+        the page was drawn by PowerPoint from that slide, at the slide's own proportions, and the chart is neither
+        rotated nor flipped. Otherwise None: the slide is shown, nothing on it is marked."""
+        if not (self.page_office and fig.bounds and fig.slide_size and fig.transform in ("plain", "grouped")
+                and 1 <= fig.slide <= len(self.original_view.pages)):
+            return None
+        w, h, _ = self.original_view.pages[fig.slide - 1]
+        sw, sh = fig.slide_size
+        if abs(w / h - sw / sh) > 0.005 * sw / sh:
+            return None
+        x, y, cx, cy = fig.bounds
+        box = (x / sw, y / sh, (x + cx) / sw, (y + cy) / sh)
+        return tuple(min(1.0, max(0.0, v)) for v in box)
+
+    def show_figure(self, fig):
+        """The figure's slide in the Original card, the chart marked when its place is known (figure_box)."""
+        if self.narrow:
+            self.tabs.setCurrentWidget(self.original_pane)
+        self.show_input("document")
+        where = f"Slide {fig.slide}, {fig.shape_name or 'object ' + fig.shape_id}"
+        if not 1 <= fig.slide <= len(self.original_view.pages):
+            self.figures_status.setText(f"{where}: the slide isn't drawn here, so it can't be shown.")
+            return
+        box = self.figure_box(fig)
+        if box:
+            self.original_view.mark(fig.slide, [box])       # glides to it if it isn't in sight
+        else:
+            self.original_view.mark(0, [])
+            self.original_view.set_position(fig.slide, 0.0, smooth=self.motion)
+        self.figures_status.setText(f"{where} · {'marked' if box else 'slide shown; its exact place is not marked'}")
+
     # -- workers --------------------------------------------------------------------------------------------------
     def _poll(self):
         if self.read_job and (res := self.read_job.poll()) is not None:
@@ -2226,6 +2396,14 @@ class MainWindow(QMainWindow):
             else:
                 self.page_job = None
                 self._pages_done(res)
+        while self.fig_job and (res := self.fig_job.poll()) is not None:
+            if res[0] == "figure":
+                if res[1].session == self.fig_session:      # never another document's
+                    self.figs.append(res[1])
+                    self.render_figures(keep_scroll=True)
+            else:
+                self.fig_job = None
+                self._figures_done(res)
         writing = self.brief_rid is not None
         for msg in self.engine.poll():
             self._engine_event(msg)
@@ -2233,7 +2411,7 @@ class MainWindow(QMainWindow):
             self.render_summary(keep_scroll=True)
             if writing != (self.brief_rid is not None) or self.brief_problem:
                 self.refresh_summary_controls()
-        if not any((self.read_job, self.sum_job, self.export_job, self.page_job, self.engine.active)):
+        if not any((self.read_job, self.sum_job, self.export_job, self.page_job, self.fig_job, self.engine.active)):
             self.timer.stop()
         self.refresh_buttons()
 
@@ -2335,7 +2513,7 @@ class MainWindow(QMainWindow):
             log.info("AI brief: model missing or not intact")
 
     def closeEvent(self, e):
-        for job in (self.read_job, self.sum_job, self.export_job, self.page_job):
+        for job in (self.read_job, self.sum_job, self.export_job, self.page_job, self.fig_job):
             if job:
                 job.cancel()
         self.engine.close()

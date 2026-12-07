@@ -40,7 +40,7 @@ from .photo import SUPPORTED
 from . import picture_ocr
 from .reader import ocr
 from .summarize import (
-    DEFAULT_LEVEL, LEVEL_HINTS, LEVEL_NAMES, LEVELS, exam_notes, source_from_record, source_from_text, summarize,
+    DEFAULT_LEVEL, LEVEL_HINTS, LEVEL_NAMES, LEVELS, exam_sections, source_from_record, source_from_text, summarize,
 )
 from .worker import Job, call, read, read_image
 
@@ -1282,8 +1282,8 @@ class MainWindow(QMainWindow):
         for key, name in present.STYLE_NAMES.items():
             self.style_switch.addItem(name, key)
         self.style_switch.setCurrentIndex(self.style_switch.findData(self.brief_style))
-        self.style_switch.setToolTip("Casual: an AI brief, in its own plain words. Exam: notes for revision, the "
-                                     "document's own lines word for word, every point at Comprehensive; no AI.")
+        self.style_switch.setToolTip("Casual: an AI brief, in its own plain words. Exam: every point of the "
+                                     "document for revision, condensed by AI only in the document's own words.")
         self.style_switch.currentIndexChanged.connect(lambda: self.set_brief_style(self.style_switch.currentData()))
         meaning = QHBoxLayout()
         meaning.setSpacing(tk.RELATED)
@@ -2447,9 +2447,10 @@ class MainWindow(QMainWindow):
         if not (self.brief_on and brief.installed() and s):
             return
         self.brief_written = self.brief_style
-        if self.brief_style == "exam":         # the document's own lines, no AI (owner's choice, 2026-12-07)
-            s.brief_text = exam_notes(self.source, s) if s.lines else ""
-            self.brief_shown = len(s.brief_text)
+        if self.brief_style == "exam":         # every point, condensed under strict checks (owner, 2026-12-07)
+            sections = exam_sections(self.source)
+            if sections:
+                self.brief_rid = self.engine.exam(sections)
         elif self.brief_lines != []:
             self._prepare_brief()
             self.brief_rid = self.engine.write(self.doc_id, s.level, "casual")
@@ -2480,7 +2481,8 @@ class MainWindow(QMainWindow):
             self.brief_rid = None
             self.brief_dirty = True
             if self.summary:
-                self.summary.brief_text = brief.whole_sentences(self.summary.brief_text)
+                if self.brief_written != "exam":   # Exam's lines are whole: a point may have no full stop
+                    self.summary.brief_text = brief.whole_sentences(self.summary.brief_text)
                 log.info("AI brief %s: %d words from %d lines, %.1f s", self.summary.level,
                          len(self.summary.brief_text.split()), len(self.summary.brief_lines),
                          time.monotonic() - self.brief_started)

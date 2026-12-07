@@ -32,6 +32,9 @@ The record above is authoritative.
 - Work one milestone at a time, from MILESTONES.md. Stop at each stop point and report. Never start the next
   milestone without the owner's go-ahead.
 - Ask before adding any dependency, and before deleting any file the owner put in the project.
+- When a task is done, delete the screenshots the owner pasted into the project for it (they show real document
+  names) and the temporary files made for it (scratch scripts, renders, test output). This is standing permission:
+  don't ask each time. It never covers `data/`, `.claude/`, the owner's documents or task files still in use.
 - Write tests alongside code, and run the full suite before reporting.
 - If git is available, commit after each completed step with a clear message.
 - The target is a native Windows desktop app. Keep paths and file operations cross-platform.

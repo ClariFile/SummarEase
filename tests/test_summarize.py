@@ -2,7 +2,6 @@
 EVALUATION.md on invented documents: traceable lines, budgets kept, levels nested, gaps disclosed, the same output
 for the same input, and renaming a file changes nothing. Plus what each method promises."""
 import shutil
-import types
 
 import pytest
 
@@ -11,7 +10,7 @@ from summarease import checks
 from summarease.readable import Block, from_record, from_text
 from summarease.reader import read_document
 from summarease.summarize import (
-    BUDGETS, LEVELS, Source, budget, build, exam_notes, method_for, sections_of, sentences, source_from_record,
+    BUDGETS, LEVELS, Source, _numbered, budget, build, exam_sections, method_for, sentences, source_from_record,
     source_from_text, summarize,
 )
 from summarease.worker import pdf_bold
@@ -249,21 +248,22 @@ def _beds():
                b("ocr", "Drainage\nwater drains away after", 2),
                b("paragraph", "Garden Club", 3), b("paragraph", "Soil mix", 3),
                b("paragraph", "equal parts compost and topsoil 3", 3), b("paragraph", "mixed well a week before", 3),
-               b("paragraph", "planting", 3)]
+               b("paragraph", "planting", 3), b("paragraph", "Loam Loam holds water well.", 3)]
     return Source(blocks, "slide", True, repeated=frozenset({"Garden Club"}))
 
 
-def test_exam_notes_give_every_point_word_for_word_with_its_label():
-    notes = exam_notes(_beds(), summarize(_beds(), "comprehensive")).splitlines()
-    assert notes == ["# Benefits of raised beds", "A raised bed has the following benefits:",
-                     "Drainage: water drains away after heavy rain", "Warmth: the soil warms earlier in spring",
-                     "Access: less bending is needed to weed", "Yield: crops can be planted closer together",
-                     "# Slide 3", "Soil mix", "equal parts compost and topsoil",
-                     "mixed well a week before planting"]   # header, number, caption, OCR: out
+def test_exam_points_are_every_point_word_for_word_with_its_label():
+    assert exam_sections(_beds()) == [
+        ("Benefits of raised beds", ["A raised bed has the following benefits:",
+                                     "Drainage: water drains away after heavy rain",
+                                     "Warmth: the soil warms earlier in spring",
+                                     "Access: less bending is needed to weed",
+                                     "Yield: crops can be planted closer together"]),
+        ("Slide 3", ["Soil mix", "equal parts compost and topsoil", "mixed well a week before planting",
+                     "Loam: Loam holds water well."])]    # header, number, caption, OCR: out; a table's term set off
 
 
-def test_exam_notes_below_comprehensive_keep_the_levels_points_and_their_labels():
-    lines = {l.text: l for s in sections_of(_beds()) for l in s.lines}
-    chosen = types.SimpleNamespace(level="key", lines=[lines["• the soil warms earlier in spring"]])
-    assert exam_notes(_beds(), chosen).splitlines() == ["# Benefits of raised beds",
-                                                         "Warmth: the soil warms earlier in spring"]
+def test_a_footer_whose_page_number_changes_is_still_a_footer():
+    blocks = [Block("paragraph", f"{n}/9 Garden Club", unit=n) for n in range(1, 10)]
+    blocks += [Block("paragraph", "Plant 3 rows of beans", unit=2), Block("paragraph", "Plant 4 rows of peas", unit=3)]
+    assert _numbered(blocks, 9) == frozenset({"#/# Garden Club"})        # the rows of beans are on 2 pages only

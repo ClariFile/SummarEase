@@ -74,6 +74,7 @@ class Source:
     repeated: frozenset = frozenset()   # headers, footers: lines on at least half the units (spaces normalized)
     template: frozenset = frozenset()   # the reader's template lines, digits as # ("Page # of #")
     hidden: frozenset = frozenset()     # hidden slides: like speaker notes, shown only at Comprehensive
+    numbered: frozenset = frozenset()   # lines on half the units once numbers are set aside ("#/# Garden Club")
 
 
 @dataclass
@@ -115,7 +116,21 @@ def source_from_record(record, blocks):
     template = {norm(l["line"]) for l in record.template_lines}
     slides = record.format == "pptx" or (record.format == "pdf" and _slide_pdf(record))
     hidden = frozenset(u.index for u in record.units if u.kind == "hidden slide")
-    return Source(blocks, record.unit, slides, frozenset(repeated), frozenset(template), hidden)
+    return Source(blocks, record.unit, slides, frozenset(repeated), frozenset(template), hidden,
+                  _numbered(blocks, len(record.units)))
+
+
+def _numbered(blocks, units):
+    """Headers and footers whose number changes from page to page ("10/14 Garden Club"), which the reader's
+    recurring lines miss: lines with a number that, numbers set aside, are on at least half the units (3 or more)."""
+    on = defaultdict(set)
+    for b in blocks:
+        if b.kind in ("paragraph", "heading", "title") and b.unit is not None:
+            for line in b.text.split(chr(10)):
+                if re.search(r"[0-9]", line):
+                    on[re.sub(r"[0-9]+", "#", norm(line))].add(b.unit)
+    need = max(3, math.ceil(units / 2))
+    return frozenset(k for k, us in on.items() if len(us) >= need)
 
 
 def source_from_text(blocks):
@@ -193,7 +208,8 @@ def sections_of(src):
 
 def _repeated(src, text):
     """A header, footer or template line: not summary material."""
-    return norm(text) in src.repeated or re.sub(r"\d", "#", norm(text)) in src.template
+    return norm(text) in src.repeated or re.sub(r"\d", "#", norm(text)) in src.template \
+        or re.sub(r"[0-9]+", "#", norm(text)) in src.numbered
 
 
 def _ranges(lines):
@@ -432,16 +448,15 @@ MARKS = {"ocr": "[OCR] ", "note": "[Speaker notes] "}
 WRAPPED_WORDS = 2       # a lone lowercase line this short, after a line that hasn't ended, is its continuation
 
 
-def exam_notes(src, summary):
-    """Exam notes (owner's choice, 2026-12-07): the document's own lines, word for word, no AI. At Comprehensive,
-    every point of the document; at the other levels, the summary's own lines. A slide's sub-heading stays with its
-    first line ("Drainage: water drains away …"), whichever of the two the level chose; a slide's first heading heads
-    its notes; a word or two wrapped onto a line of their own go back on theirs. Left out: headers and footers, page
-    numbers, figure captions, repeats, and picture text (OCR) on a slide or section that has its own text. Returns the box's text: "# heading" lines, then one line per point; OCR
-    and speaker notes stay marked (C12)."""
-    every = summary.level == "comprehensive"
-    shown = {l.id for l in summary.lines}
-    out, seen, last_head = [], set(), None
+def exam_sections(src):
+    """What Exam is written from (owner's choices, 2026-12-07): [(heading or None, [points])], the document's own
+    lines, word for word: every point of the document, whatever level is shown (the AI condenses them, brief.py).
+    A slide's sub-heading stays with its first line ("Drainage: water drains away …"); a slide's first heading heads
+    its points; a word or two wrapped onto a line of their own go back on theirs; a table's term run into its
+    definition ("Term Term is …") is set off ("Term: Term is …"). Left out: headers and footers, page numbers, figure
+    captions, repeats, and picture text (OCR) on a slide or section that has its own text. OCR and speaker notes stay
+    marked (C12)."""
+    out, seen, last_head = [], set(), None          # out: [(heading, [points])]
     for s in sections_of(src):
         native = any(l.kind != "ocr" for l in s.lines)
 
@@ -453,42 +468,44 @@ def exam_notes(src, summary):
             if _repeated(src, l.text) or not re.search(r"[A-Za-z]{2}", text) or (l.kind == "ocr" and native) \
                     or (CAPTION.match(text) and len(text.split()) <= CAPTION_WORDS):
                 return ""
+            if text[:1].isupper():                      # a table's term run into its definition: "Term Term is …"
+                text = re.sub(r"^([\w-]+) (?=\1\b)", r"\1: ", text, flags=re.I)
             return MARKS.get(l.kind, "") + text
 
         head = s.heading
         if head is None:                                    # a slide whose title the reader found among its lines
             head = next((l for l in s.lines if l.kind == "heading" and clean(l)), None)
-        rows, label = [], None                              # rows: (text, the ids of the lines it is made of)
+        rows, label = [], None
         for l in s.lines:
             text = clean(l)
             if l is head or not text:
                 continue
             if l.kind == "heading":
                 if label:
-                    rows.append((label[1], {label[0].id}))
-                label = (l, text)
+                    rows.append(label)
+                label = text
             elif label:
-                sep = " " if label[1].endswith((":", "-", "–")) else ": "
-                rows.append((label[1] + sep + text, {label[0].id, l.id}))
+                rows.append(label + (" " if label.endswith((":", "-", "–")) else ": ") + text)
                 label = None
             elif rows and text[0].islower() and len(text.split()) <= WRAPPED_WORDS and text == l.text \
-                    and not rows[-1][0].endswith((".", ":", ";", "!", "?")):
-                rows[-1] = (rows[-1][0] + " " + text, rows[-1][1] | {l.id})    # a word or two wrapped onto a line
+                    and not rows[-1].endswith((".", ":", ";", "!", "?")):
+                rows[-1] += " " + text                      # a word or two wrapped onto a line of their own
             else:
-                rows.append((text, {l.id}))
+                rows.append(text)
         if label:
-            rows.append((label[1], {label[0].id}))
-        rows = [r for r in rows if every or r[1] & shown]
-        title = head.text if head and (rows or every or head.id in shown) else \
+            rows.append(label)
+        title = head.text if head else \
             s.label if rows and last_head else None      # never under another section's heading: its own place
         if title and title.casefold() != last_head:
-            out.append("# " + title)
+            out.append((title, []))
             last_head = title.casefold()
-        for text, _ in rows:
+        elif rows and not out:
+            out.append((None, []))
+        for text in rows:
             if text.casefold() not in seen:
                 seen.add(text.casefold())
-                out.append(text)
-    return "\n".join(out)
+                out[-1][1].append(text)
+    return out
 
 
 BRIEF_INPUT_WORDS = 350    # the AI reads about 28 tokens a second on a typical CPU: this bounds its reading time

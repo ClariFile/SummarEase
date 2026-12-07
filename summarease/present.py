@@ -12,14 +12,14 @@ BRIEF_LINES = "#brief-lines"     # the link that shows or hides the lines an AI 
 BRIEF_NOTE = ("Written by AI from {n} of the document’s own lines, in the model’s words, not the document’s. It can "
               "occasionally rephrase something inexactly: check it against those lines, the extracted text and the "
               "original.")
-EXAM_NOTE = {   # no AI: the document's own lines (owner's choice, 2026-12-07); by "is this level Comprehensive"
-    True: "Every point of the document, word for word, not by AI. Left out: headers and footers, page numbers, figure "
-          "captions, repeats, and picture text on slides that have their own.",
-    False: "This level's points, word for word, not by AI. Comprehensive gives every point."}
+EXAM_NOTE = ("Every point of the document, condensed by AI in the document's own words. A sentence is kept only if "
+             "every meaningful word in it is the document's and it keeps each point it uses, with its label, numbers "
+             "and 'not'; otherwise the document's lines are shown word for word, and a point the AI left out is "
+             "given back word for word.")
 COPY_BRIEF = "#copy-brief"       # the AI box's Copy
 STYLE_NAMES = {"casual": "Casual", "exam": "Exam"}
 COPIED_HEAD = "AI brief ({style}, {level}), written by AI from the document's own lines; check it against them."
-COPIED_EXAM = "Exam notes ({level}): the document's own lines, word for word."
+COPIED_EXAM = "Exam notes: every point of the document, condensed by AI in the document's own words."
 LINK_CHARS = 32     # a section name used as a reference is shortened beyond this
 EMPTY = {
     "no_text": "No text was read from this document, so there is nothing to summarize.",
@@ -151,7 +151,7 @@ def to_html(summary, t, details=False, brief_open=False, brief_status="", brief_
         copy = ("Copied" if copied else a(COPY_BRIEF, "Copy")) if summary.brief_text and not brief_status else ""
         caption = (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:{tk.RELATED}px; {quiet}">'
                    f'<tr><td><span style="font-weight:{tk.WEIGHT_STRONG}; letter-spacing:{tk.SPACED}px;">'
-                   f'{"EXAM NOTES" if exam else "AI BRIEF"}</span>'
+                   f'{"AI EXAM NOTES" if exam else "AI BRIEF"}</span>'
                    f'{" &nbsp;·&nbsp; " + switch if switch and not exam else ""}</td>'
                    f'<td align="right">{copy}</td></tr></table>')
         inner = [caption] + [  # "# " starts a section heading of Exam notes; each of their other lines is a point
@@ -166,7 +166,7 @@ def to_html(summary, t, details=False, brief_open=False, brief_status="", brief_
         n = len(summary.brief_lines)
         if exam:
             inner.append(f'<p style="margin-top:{tk.TIGHT}px; margin-bottom:0; {small}">'
-                         f'{escape(EXAM_NOTE[summary.level == "comprehensive"])}</p>')
+                         f'{escape(EXAM_NOTE)}</p>')
         elif n:
             toggle = "Hide them" if brief_open else "Show them"
             inner.append(f'<p style="margin-top:{tk.TIGHT}px; margin-bottom:0; {small}">'

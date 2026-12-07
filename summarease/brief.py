@@ -14,6 +14,7 @@ public (MIT): the check is for integrity, not secrecy. No document text is ever 
 import hashlib
 import logging
 import multiprocessing as mp
+import re
 import time
 from functools import cache
 from pathlib import Path
@@ -42,8 +43,7 @@ DIGESTS = {
 FILES = tuple(DIGESTS)
 SYSTEM = ("You are a careful summarizer. Use ONLY the information in the points: do not add facts, numbers, names, "
           "dates or conclusions that are not there. Do not mention 'the document', 'the points' or 'the text'.")
-# How a brief is written (read with the level, after the document's lines). Exam notes are not written by AI
-# (summarize.exam_notes, owner's choice 2026-12-07).
+# How a Casual brief is written (read with the level, after the document's lines). Exam: EXAM_ASK below.
 STYLES = {"casual": "in your own words and sentences, in plain, clear English"}
 LENGTH = {"brief": "one or two sentences", "key": "a short paragraph of 3 to 4 sentences",
           "detailed": "a few short paragraphs, one per section", "comprehensive": "a thorough summary of several "
@@ -106,6 +106,144 @@ def whole_sentences(text):
     return text[:cut + 1].rstrip() if cut > 0 else text
 
 
+# Exam (owner's choices, 2026-12-07): every point of the document (summarize.exam_sections), shortened by the model a
+# few points at a time by deleting words only, under strict control (settle): what it writes for a point is laid back
+# onto the point's own words, in their order (project), so a word it changed or added is dropped, never shown; the
+# result stands only if it keeps the point's term, label, numbers, "not", "can" and "must" and most of its words
+# (_keeps), else the point is shown word for word. So every point is shown, once, in order, in the document's words.
+EXAM_ASK = ("For each point, copy the point again with its unneeded words removed. Copy; do not rewrite. Every "
+            "word you write must appear in that point, in the same order.\n"     # invented examples: no document's words
+            "Example point: The cache is also a small and very fast memory that is placed near the processor.\n"
+            "Copy: The cache is a small fast memory near the processor.\n"
+            "Example point: Backups should be tested regularly. In most cases, an untested backup cannot be trusted.\n"
+            "Copy: Backups should be tested regularly. An untested backup cannot be trusted.\n"
+            "Write one copy per line, in the same order.")
+EXAM_LINES = 4          # points given to the model at a time: few enough that it keeps to them
+EXAM_LIMIT = 900        # seconds for a whole Exam: every section is written in turn
+STOP = frozenset("a an the and or but of to in on at by for with from into as is are was were be been being it its "
+                 "this that these those which who whom whose when where while than then so such also very has have "
+                 "had do does did".split())
+MUST = frozenset("not no nor never without cannot can could may might will would should must all any each every both "
+                 "only none".split())    # meaning words: a shortened point that drops one of its own is refused
+COVER = 0.75            # a shortened point keeps this share of its meaningful words
+
+
+def _content(text):
+    """The words that carry meaning, exactly as written (case aside)."""
+    return [w for w in re.findall(r"\w+", text.casefold()) if w not in STOP]
+
+
+def _label(point):
+    """"term:" for a point written "Term: …" (a label of at most four words), else ""."""
+    head, sep, _ = point.partition(": ")
+    return head.casefold() + ":" if sep and len(head.split()) <= 4 else ""
+
+
+def _key(token):
+    return re.sub(r"\W+", "", token.casefold())
+
+
+def project(point, written):
+    """The point's own words that the model kept, in the point's order and as the point writes them (punctuation
+    included): the longest run of the point's words, in order, that is also in what it wrote. Nothing else gets in."""
+    a, b = point.split(), [_key(t) for t in written.split()]
+    ka = [_key(t) for t in a]
+    best = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]
+    for i in range(len(a) - 1, -1, -1):
+        for j in range(len(b) - 1, -1, -1):
+            best[i][j] = best[i + 1][j + 1] + 1 if ka[i] and ka[i] == b[j] else max(best[i + 1][j], best[i][j + 1])
+    out, i, j = [], 0, 0
+    while i < len(a) and j < len(b):
+        if ka[i] and ka[i] == b[j]:
+            out.append(a[i])
+            i, j = i + 1, j + 1
+        elif best[i + 1][j] >= best[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    return " ".join(out)
+
+
+def _keeps(text, point):
+    """Whether a shortened point may stand for the point: it starts as the point starts (the term it defines comes
+    first), keeps its label, every MUST word and number, and COVER of its meaningful words."""
+    words, have = set(_content(text)), _content(point)
+    need = set(have)
+    must = {w for w in need if w in MUST or any(c.isdigit() for c in w)}
+    return bool(have) and text.split()[0] == point.split()[0] and must <= words \
+        and len(need & words) >= COVER * len(need) and _label(point) in text.casefold()
+
+
+def settle(points, lines):
+    """What is shown for a chunk of points, in their order: for each point, what the model wrote for it (a line goes to
+    the point it shares most meaningful words with), laid back onto the point's own words (project), if that keeps the
+    point (_keeps); otherwise the point, word for word. Every point is shown once, only ever in its own words."""
+    source = [set(_content(p)) for p in points]
+    mine = {i: [] for i in range(len(points))}
+    for line in lines:
+        words = set(_content(line))
+        best = max(range(len(points)), key=lambda i: (len(source[i] & words), -i))
+        if source[best] & words:
+            mine[best].append(line)
+    out = []
+    for i, point in enumerate(points):
+        text = project(point, " ".join(mine[i]))
+        out.append(text if text and _keeps(text, point) else point)
+    return out
+
+
+EXAM_HEAD = f"<|system|>\n{SYSTEM}<|end|>\n<|user|>\n{EXAM_ASK}\n\nPoints:\n"   # read once per Exam
+
+
+def exam_points(points):
+    """What is read for each chunk, after EXAM_HEAD: the chunk's points (the document's words: never logged)."""
+    return "\n".join(f"- {p}" for p in points) + "<|end|>\n<|assistant|>\n"
+
+
+def _write_exam(conn, og, model, tok, rid, sections, interrupted):
+    """Exam: for each (heading, points), the heading as "# heading", then one line per point, as settle() decides. The
+    model is given EXAM_LINES points at a time; what it writes for them is checked once the chunk is done, and a chunk
+    cut short still shows each of its points. False if a new message interrupted it."""
+    first, gen, room, head = True, None, 0, tok.encode(EXAM_HEAD)
+
+    def say(text):
+        nonlocal first
+        conn.send(("chunk", rid, ("" if first else "\n") + text))
+        first = False
+
+    for heading, section in sections:
+        if heading:
+            say(f"# {heading}")
+        for k in range(0, len(section), EXAM_LINES):
+            points = section[k:k + EXAM_LINES]
+            ids = tok.encode(exam_points(points))
+            limit = len(tok.encode(" ".join(points))) + 40      # condensed: never longer than the points themselves
+            if gen is None or len(ids) + limit + TAIL > room:    # one generator, its instructions read once
+                room = max(2048, 2 * (len(ids) + limit + TAIL))
+                params = og.GeneratorParams(model)
+                params.set_search_options(max_length=len(head) + room, do_sample=False)
+                gen = og.Generator(model, params)
+                gen.append_tokens(head)
+            else:
+                gen.rewind_to(len(head))
+            gen.append_tokens(ids)
+            stream, n, written = tok.create_stream(), 0, ""
+            while not gen.is_done() and n < limit + TAIL:
+                gen.generate_next_token()
+                n += 1
+                written += stream.decode(gen.get_next_tokens()[0])
+                if n > limit and written.endswith("\n"):         # past the length, where a line has ended
+                    break
+                if interrupted(("prepare", "write", "exam", "cancel", "stop")):
+                    return False
+            lines = [l.strip().lstrip("-*• ").strip() for l in written.split("\n")]
+            if not gen.is_done() and not written.endswith("\n"):
+                lines = lines[:-1]                               # a line cut by the limit is not used half
+            for line in settle(points, [l for l in lines if l]):
+                say(line)
+    return True
+
+
 def prefix_for(lines):
     """The model's instructions and the document's lines: read once per document. Headings mark sections. These are
     the document's words: never logged."""
@@ -121,7 +259,8 @@ def suffix_for(level, style="casual"):
 
 def serve(conn):
     """The model's process. Messages in: ("prepare", doc, source), ("write", request, doc, level[, style]),
-    ("cancel",), ("stop",). Out: ("lines", doc, lines), ("prepared", doc), ("chunk", request, text), ("done", request),
+    ("exam", request, [(heading, [points])]), ("cancel",), ("stop",). Out: ("lines", doc, lines), ("prepared", doc),
+    ("chunk", request, text), ("done", request),
     ("failed", request, reason), ("missing",). A new document stops the reading or writing in progress; a write or a
     cancel waits for the reading of its document to finish."""
     import onnxruntime_genai as og
@@ -168,6 +307,9 @@ def serve(conn):
                 else:
                     gen, doc, size = g, doc_id, len(ids)
                     conn.send(("prepared", doc_id))
+            elif kind == "exam":
+                _write_exam(conn, og, model, tok, msg[1], msg[2], interrupted)
+                conn.send(("done", msg[1]))
             elif kind == "write":
                 _, rid, doc_id, level, *style = msg
                 if doc != doc_id or gen is None or not size:
@@ -186,13 +328,14 @@ def serve(conn):
                     if piece:
                         conn.send(("chunk", rid, piece))
                         last = (last + piece)[-8:]
-                    if interrupted(("prepare", "write", "cancel", "stop")):
+                    if interrupted(("prepare", "write", "exam", "cancel", "stop")):
                         break
                 conn.send(("done", rid))
         except Exception as e:      # the reason is the error's type only: no document text
             log.info("AI brief failed: %s", type(e).__name__)
             gen, doc = None, None
-            conn.send(("failed", msg[1] if kind == "write" else None, f"error in the AI ({type(e).__name__})"))
+            rid = msg[1] if kind in ("write", "exam") else None
+            conn.send(("failed", rid, f"error in the AI ({type(e).__name__})"))
 
 
 class Engine:
@@ -229,6 +372,13 @@ class Engine:
         self.rid += 1
         self._send(("write", self.rid, doc, level, style))
         self.writing = (self.rid, time.monotonic() + WRITE_LIMIT)
+        return self.rid
+
+    def exam(self, sections):
+        """Exam from [(heading, [points])]: needs no reading of the document first."""
+        self.rid += 1
+        self._send(("exam", self.rid, sections))
+        self.writing = (self.rid, time.monotonic() + EXAM_LIMIT)
         return self.rid
 
     def cancel(self):

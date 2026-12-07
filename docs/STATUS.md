@@ -2,26 +2,32 @@
 
 2026-12-07 · decision record 1.3
 
-## Exam notes: the document's own lines, no AI (2026-12-07, owner's choice)
+## Exam: every point, shortened by AI only in the document's own words (2026-12-07, owner's choices)
 
-- **Asked:** Exam must keep the document's wording, stay concise and miss no point. On a lecture deck the AI reworded
-  lines and dropped labels, and two of a slide's four listed points never reached it: Comprehensive keeps 40% of the
-  words, so a list could be cut part-way. The reading was right; the loss was in the level and the AI.
-- **Owner's choice:** Exam is not written by AI. At Comprehensive it gives every point of the document; at the other
-  levels, that level's lines. A list's label stays with its line.
-- **What it does:** `summarize.exam_notes` builds the notes at once from the document's lines, word for word: a slide's
-  first heading heads its notes, a sub-heading joins its first line ("Label: point"), a word or two wrapped onto their
-  own line go back on theirs; headers and footers, page numbers (alone or run into a line's end), figure captions,
-  repeats and picture text on slides with their own text are left out; OCR and speaker notes stay marked. A slide
-  with no heading found gets its page as heading, never another slide's. The box is headed *Exam notes*, says it is
-  not AI, and its Copy is headed the same way. The AI Exam path (`brief.faithful`, the engine's `exam`) is deleted;
-  Casual is unchanged.
-- **Measured** on the owner's 16-page development lecture (not a claim beyond it): Comprehensive Exam notes are 736
-  of its 1,345 words, all four listed points of the slide in question, word for word with their labels.
-- **Limits:** longer lines a diagram wrapped stay split as the document has them (no layout signal to rejoin them);
-  prose documents at Comprehensive give nearly their whole text; Exam is still shown only where the AI brief is on.
-- **Record:** C16 still describes Exam as written by AI; an update is proposed to the owner, not written.
-- **Checked:** full suite (256 passing: 2 AI Exam tests removed, 2 Exam notes tests added).
+- **Asked:** Exam must keep the document's wording, stay concise and miss no point. First the AI reworded lines and
+  two of a slide's four listed points never reached it (Comprehensive keeps 40% of the words). Exam then went without
+  AI (the document's lines word for word); the owner found that neither complete nor concise at Detailed and asked for
+  the model back "with strict controls".
+- **Owner's choices:** Exam takes every point of the document whatever level is shown; the model shortens it under
+  strict checks.
+- **What it does:** `summarize.exam_sections` gives the points, word for word: a slide's first heading heads its
+  points, a sub-heading joins its first line ("Label: point"), a table's term run into its definition is set off
+  ("Term: Term is …"), a word or two wrapped onto their own line go back on theirs; headers and footers (now also
+  ones whose page number changes, "#/# …", at every level), page numbers, figure captions, repeats and picture text on
+  slides with their own text are left out. `brief._write_exam` gives the model 4 points at a time and asks it only to
+  delete words (invented examples in the prompt). `brief.settle` lays what it wrote back onto each point's own words
+  in their order (`project`), so a word it changed or added is never shown, and keeps the result only if it starts as
+  the point starts and keeps its label, numbers, not/can/must and 75% of its meaningful words; otherwise the point is
+  shown word for word. Every point is shown once, in order. The box is headed *AI exam notes* and says how it was
+  checked; its Copy is headed the same way.
+- **Measured** on two of the owner's development lectures (not a claim beyond them), offline on the owner's CPU: 55
+  points in 167 s, 9 shortened; 65 points in 213 s, 4 shortened. This model mostly paraphrases, and every paraphrase is
+  refused, so most points stay word for word; the notes are shorter mainly through the cleaning above.
+- **Limits:** a table's header row can still label its first item; a shortened
+  point can start a sentence in lower case where the document had words before it; longer lines a diagram wrapped stay
+  split as the document has them.
+- **Record:** C16 describes the record-1.2 Exam; an update is proposed to the owner, not written.
+- **Checked:** full suite.
 
 ## Visual explanations: native PowerPoint charts read as data (2026-12-07, owner's task file; prototype 0.1)
 

@@ -165,6 +165,36 @@ def test_the_style_is_read_with_each_brief(served, monkeypatch):
     assert asked == [("key", "exam"), ("key", "casual")]
 
 
+# -- Exam: every point, shortened only in the document's own words ---------------------------------------------
+def test_an_exam_point_is_shortened_only_in_its_own_words_and_only_if_it_keeps_its_meaning():
+    point = "Loam: Loam holds water well and is also easy to dig."
+    assert brief.settle([point], ["Loam: Loam holds water well and is easy to dig."]) == [
+        "Loam: Loam holds water well and is easy to dig."]                       # filler dropped: kept
+    assert brief.settle([point], ["Loam: Loam holds water nicely and is easy to dig."]) == [
+        "Loam: Loam holds water and is easy to dig."]                            # a changed word never shows
+    clay = "Clay does not drain very well."
+    for written in ["Loam keeps moisture and digs easily.",                      # reworded: too little of it left
+                    "holds water well and is easy to dig."]:                     # its term lost
+        assert brief.settle([point], [written]) == [point]
+    soil = "Best soil: loam holds water well."
+    assert brief.settle([soil], ["loam holds water well."]) == [soil]          # its label lost
+    assert brief.settle([clay], ["Clay does drain very well."]) == [clay]       # its "not" lost
+    assert brief.settle([point, clay], ["Clay does not drain well."]) == [point, "Clay does not drain well."]
+    # every point once, in order: one the model left out comes back word for word
+
+
+def test_exam_is_written_point_by_point_and_needs_no_reading(served, monkeypatch):
+    send, until = served
+    said = ["Clay", " drains", " badly.", "\n", "Sand", " drains", " fast", "\n"]
+    monkeypatch.setattr(FakeTok, "create_stream", lambda self: types.SimpleNamespace(
+        decode=lambda t: said[t - 1] if t <= len(said) else ""))
+    FakeGenerator.words = len(said)
+    points = ["Clay does not drain well.", "Sand drains fast."]
+    send(("exam", 1, [("Soil", points)]))                                # no reading of the document needed
+    text = "".join(m[2] for m in until("done") if m[0] == "chunk")
+    assert text == "# Soil\nClay does not drain well.\nSand drains fast."   # the reworded one: word for word
+
+
 def test_a_new_document_or_cancel_stops_a_brief_being_written(served):
     send, until = served
     FakeGenerator.words = 400
@@ -274,8 +304,8 @@ def test_the_brief_box_offers_copy_and_the_two_styles():
     t = tk.THEMES["light"]
     casual = present.to_html(s, t, brief_style="casual")
     assert f'href="{present.COPY_BRIEF}"' in casual and "Casual" in casual and "Written by AI" in casual
-    exam = present.to_html(s, t, brief_style="exam", copied=True)                  # Exam notes: not AI
-    assert "EXAM NOTES" in exam and "not by AI" in exam and "AI BRIEF" not in exam and "Copied" in exam
+    exam = present.to_html(s, t, brief_style="exam", copied=True)
+    assert "AI EXAM NOTES" in exam and "condensed by AI in the document" in exam and "Copied" in exam
     writing = present.to_html(s, t, brief_status="Writing…", brief_style="casual")
     assert present.COPY_BRIEF not in writing                            # nothing half-written is copied
 

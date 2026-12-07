@@ -40,7 +40,7 @@ from .photo import SUPPORTED
 from . import picture_ocr
 from .reader import ocr
 from .summarize import (
-    DEFAULT_LEVEL, LEVEL_HINTS, LEVEL_NAMES, LEVELS, source_from_record, source_from_text, summarize,
+    DEFAULT_LEVEL, LEVEL_HINTS, LEVEL_NAMES, LEVELS, exam_notes, source_from_record, source_from_text, summarize,
 )
 from .worker import Job, call, read, read_image
 
@@ -671,19 +671,6 @@ class SettingsDialog(QDialog):
             else "Off: summaries are shown as lines from the document only.")
 
 
-def exam_sections(summary):
-    """The summary's lines as [(heading, [texts])], in order: an Exam brief is written one section at a time."""
-    out = []
-    for l in summary.lines:
-        if l.kind == "heading":
-            out.append((l.text, []))
-        else:
-            if not out:
-                out.append((None, []))
-            out[-1][1].append(l.text)
-    return out
-
-
 def ocr_installed():
     """Either engine: RapidOCR's models (photos, pasted pictures) or Tesseract (scanned PDFs, through the reader)."""
     return picture_ocr.available() or ocr.tessdata() is not None
@@ -1290,13 +1277,13 @@ class MainWindow(QMainWindow):
         self.summary_view.anchorClicked.connect(lambda url: self.follow(url, "summary"))
         self.notice.hide()                  # shown only when it has something to say (say)
         # how the AI brief is written, beside the level's meaning: there whenever a brief can be written
-        self.style_label = label("AI brief", "hint")
+        self.style_label = label("Style", "hint")
         self.style_switch = Segmented("AI brief style")
         for key, name in present.STYLE_NAMES.items():
             self.style_switch.addItem(name, key)
         self.style_switch.setCurrentIndex(self.style_switch.findData(self.brief_style))
-        self.style_switch.setToolTip("Casual: the AI's own plain words. Exam: the document's own wording, only "
-                                     "joined and trimmed, for revision.")
+        self.style_switch.setToolTip("Casual: an AI brief, in its own plain words. Exam: notes for revision, the "
+                                     "document's own lines word for word, every point at Comprehensive; no AI.")
         self.style_switch.currentIndexChanged.connect(lambda: self.set_brief_style(self.style_switch.currentData()))
         meaning = QHBoxLayout()
         meaning.setSpacing(tk.RELATED)
@@ -1981,8 +1968,9 @@ class MainWindow(QMainWindow):
         s = self.summary
         if not (s and s.brief_text) or self.brief_rid is not None:     # never half-written
             return
-        head = present.COPIED_HEAD.format(style=present.STYLE_NAMES[self.brief_written or self.brief_style],
-                                          level=LEVEL_NAMES[s.level])
+        style = self.brief_written or self.brief_style
+        head = (present.COPIED_EXAM if style == "exam" else present.COPIED_HEAD).format(
+            style=present.STYLE_NAMES[style], level=LEVEL_NAMES[s.level])
         text = "\n".join(p[2:] if p.startswith("# ") else p for p in s.brief_text.split("\n"))   # headings plain
         QGuiApplication.clipboard().setText(f"{head}\n\n{text}")
         self.brief_copied = True
@@ -2459,9 +2447,9 @@ class MainWindow(QMainWindow):
         if not (self.brief_on and brief.installed() and s):
             return
         self.brief_written = self.brief_style
-        if self.brief_style == "exam":         # record 1.2: the shown level's lines, section by section
-            if s.lines:
-                self.brief_rid = self.engine.exam(exam_sections(s))
+        if self.brief_style == "exam":         # the document's own lines, no AI (owner's choice, 2026-12-07)
+            s.brief_text = exam_notes(self.source, s) if s.lines else ""
+            self.brief_shown = len(s.brief_text)
         elif self.brief_lines != []:
             self._prepare_brief()
             self.brief_rid = self.engine.write(self.doc_id, s.level, "casual")

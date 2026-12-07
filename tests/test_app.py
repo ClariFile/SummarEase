@@ -501,7 +501,7 @@ def test_the_ai_box_copies_the_brief_headed_as_ai_and_switches_style(window, mon
     asked = []
     monkeypatch.setattr(brief_module, "installed", lambda: True)
     monkeypatch.setattr(window.engine, "prepare", lambda *a: None)
-    monkeypatch.setattr(window.engine, "exam", lambda sections: asked.append(sections) or 7)
+    monkeypatch.setattr(window.engine, "write", lambda *a: asked.append(a) or 7)
     window.brief_on, window.brief_lines, window.brief_written = True, None, "casual"
     window._show_style()
     window.refresh_summary_controls()
@@ -511,5 +511,8 @@ def test_the_ai_box_copies_the_brief_headed_as_ai_and_switches_style(window, mon
     assert window.summarize_button.text() == "Summarize"
     window.summarize_button.click()
     wait(lambda: window.sum_job is None)
-    assert asked == [[(None, [l.text for l in window.summary.lines])]]                # its own lines, one section
-    assert window.brief_written == "exam" and window.summarize_button.text() == "Re-summarize"
+    assert asked == [] and window.brief_written == "exam"                          # Exam notes: no AI asked
+    assert window.summary.brief_text.splitlines() == [l.text for l in window.summary.lines]   # word for word
+    assert "EXAM NOTES" in window.summary_view.toPlainText() and window.summarize_button.text() == "Re-summarize"
+    window.follow(QUrl("#copy-brief"), "summary")
+    assert QGuiApplication.clipboard().text().startswith("Exam notes (Key points): the document's own lines")

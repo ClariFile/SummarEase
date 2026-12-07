@@ -2,6 +2,7 @@
 EVALUATION.md on invented documents: traceable lines, budgets kept, levels nested, gaps disclosed, the same output
 for the same input, and renaming a file changes nothing. Plus what each method promises."""
 import shutil
+import types
 
 import pytest
 
@@ -10,7 +11,8 @@ from summarease import checks
 from summarease.readable import Block, from_record, from_text
 from summarease.reader import read_document
 from summarease.summarize import (
-    BUDGETS, LEVELS, Source, budget, build, method_for, sentences, source_from_record, source_from_text,
+    BUDGETS, LEVELS, Source, budget, build, exam_notes, method_for, sections_of, sentences, source_from_record,
+    source_from_text, summarize,
 )
 from summarease.worker import pdf_bold
 from tools.sample_docs import make_slide_pdf, make_text_pdf
@@ -231,3 +233,37 @@ def test_generated_context_cases_from_the_second_handoff():
         assert all(l in text.split("\n\n") for l in got)                  # whole source units only
         assert not any("only if" in l and l != qualified for l in got)
         assert not any("rejected" in l for l in got) or any("chose option B" in l for l in got)
+
+
+def _beds():
+    """An invented two-slide deck, laid out as the reader gives a slide PDF: the title among the slide's lines, a
+    one-word label over each point, a running header, a page number, a caption and picture text."""
+    b = lambda kind, text, unit: Block(kind, text, unit=unit)
+    blocks = [b("paragraph", "Garden Club", 2), b("heading", "Benefits of raised beds", 2),
+              b("paragraph", "A raised bed has the following benefits:", 2)]
+    for label, point in [("Drainage", "water drains away after heavy rain"),
+                         ("Warmth", "the soil warms earlier in spring"), ("Access", "less bending is needed to weed"),
+                         ("Yield", "crops can be planted closer together")]:
+        blocks += [b("heading", label, 2), b("paragraph", "• " + point, 2)]
+    blocks += [b("paragraph", "Figure 2.1 A raised bed", 2), b("paragraph", "2", 2),
+               b("ocr", "Drainage\nwater drains away after", 2),
+               b("paragraph", "Garden Club", 3), b("paragraph", "Soil mix", 3),
+               b("paragraph", "equal parts compost and topsoil 3", 3), b("paragraph", "mixed well a week before", 3),
+               b("paragraph", "planting", 3)]
+    return Source(blocks, "slide", True, repeated=frozenset({"Garden Club"}))
+
+
+def test_exam_notes_give_every_point_word_for_word_with_its_label():
+    notes = exam_notes(_beds(), summarize(_beds(), "comprehensive")).splitlines()
+    assert notes == ["# Benefits of raised beds", "A raised bed has the following benefits:",
+                     "Drainage: water drains away after heavy rain", "Warmth: the soil warms earlier in spring",
+                     "Access: less bending is needed to weed", "Yield: crops can be planted closer together",
+                     "# Slide 3", "Soil mix", "equal parts compost and topsoil",
+                     "mixed well a week before planting"]   # header, number, caption, OCR: out
+
+
+def test_exam_notes_below_comprehensive_keep_the_levels_points_and_their_labels():
+    lines = {l.text: l for s in sections_of(_beds()) for l in s.lines}
+    chosen = types.SimpleNamespace(level="key", lines=[lines["• the soil warms earlier in spring"]])
+    assert exam_notes(_beds(), chosen).splitlines() == ["# Benefits of raised beds",
+                                                         "Warmth: the soil warms earlier in spring"]

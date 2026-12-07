@@ -425,7 +425,73 @@ def summarize(src, level, method=None):
     return build(src, level, method or method_for(src))
 
 
-BRIEF_INPUT_WORDS = 350     # the AI reads about 28 tokens a second on a typical CPU: this bounds its reading time
+CAPTION = re.compile(r"(figure|fig\.?)\s*\d", re.I)     # "Figure 1.19 …": a picture's caption, not a point
+CAPTION_WORDS = 12
+SYMBOL = re.compile(r"^[•◦▪▫‣∙·○●■□➢➤►▶✓✔–—*¢-]+\s*")   # a list mark: the point is what follows
+MARKS = {"ocr": "[OCR] ", "note": "[Speaker notes] "}
+WRAPPED_WORDS = 2       # a lone lowercase line this short, after a line that hasn't ended, is its continuation
+
+
+def exam_notes(src, summary):
+    """Exam notes (owner's choice, 2026-12-07): the document's own lines, word for word, no AI. At Comprehensive,
+    every point of the document; at the other levels, the summary's own lines. A slide's sub-heading stays with its
+    first line ("Drainage: water drains away …"), whichever of the two the level chose; a slide's first heading heads
+    its notes; a word or two wrapped onto a line of their own go back on theirs. Left out: headers and footers, page
+    numbers, figure captions, repeats, and picture text (OCR) on a slide or section that has its own text. Returns the box's text: "# heading" lines, then one line per point; OCR
+    and speaker notes stay marked (C12)."""
+    every = summary.level == "comprehensive"
+    shown = {l.id for l in summary.lines}
+    out, seen, last_head = [], set(), None
+    for s in sections_of(src):
+        native = any(l.kind != "ocr" for l in s.lines)
+
+        def clean(l):
+            """The line without its list mark and a page number run into its end; "" if it is not a point."""
+            text = SYMBOL.sub("", l.text)
+            if src.unit in ("page", "slide"):
+                text = re.sub(rf"\s+{l.unit}$", "", text)
+            if _repeated(src, l.text) or not re.search(r"[A-Za-z]{2}", text) or (l.kind == "ocr" and native) \
+                    or (CAPTION.match(text) and len(text.split()) <= CAPTION_WORDS):
+                return ""
+            return MARKS.get(l.kind, "") + text
+
+        head = s.heading
+        if head is None:                                    # a slide whose title the reader found among its lines
+            head = next((l for l in s.lines if l.kind == "heading" and clean(l)), None)
+        rows, label = [], None                              # rows: (text, the ids of the lines it is made of)
+        for l in s.lines:
+            text = clean(l)
+            if l is head or not text:
+                continue
+            if l.kind == "heading":
+                if label:
+                    rows.append((label[1], {label[0].id}))
+                label = (l, text)
+            elif label:
+                sep = " " if label[1].endswith((":", "-", "–")) else ": "
+                rows.append((label[1] + sep + text, {label[0].id, l.id}))
+                label = None
+            elif rows and text[0].islower() and len(text.split()) <= WRAPPED_WORDS and text == l.text \
+                    and not rows[-1][0].endswith((".", ":", ";", "!", "?")):
+                rows[-1] = (rows[-1][0] + " " + text, rows[-1][1] | {l.id})    # a word or two wrapped onto a line
+            else:
+                rows.append((text, {l.id}))
+        if label:
+            rows.append((label[1], {label[0].id}))
+        rows = [r for r in rows if every or r[1] & shown]
+        title = head.text if head and (rows or every or head.id in shown) else \
+            s.label if rows and last_head else None      # never under another section's heading: its own place
+        if title and title.casefold() != last_head:
+            out.append("# " + title)
+            last_head = title.casefold()
+        for text, _ in rows:
+            if text.casefold() not in seen:
+                seen.add(text.casefold())
+                out.append(text)
+    return "\n".join(out)
+
+
+BRIEF_INPUT_WORDS = 350    # the AI reads about 28 tokens a second on a typical CPU: this bounds its reading time
 
 
 def brief_source(src, cap=BRIEF_INPUT_WORDS):

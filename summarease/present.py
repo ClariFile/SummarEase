@@ -12,11 +12,14 @@ BRIEF_LINES = "#brief-lines"     # the link that shows or hides the lines an AI 
 BRIEF_NOTE = ("Written by AI from {n} of the document’s own lines, in the model’s words, not the document’s. It can "
               "occasionally rephrase something inexactly: check it against those lines, the extracted text and the "
               "original.")
-EXAM_NOTE = ("Condensed by AI from the {n} below, section by section, in the document's own wording: each sentence "
-             "was checked against those lines, and one that reworded them was replaced by the document's own line.")
+EXAM_NOTE = {   # no AI: the document's own lines (owner's choice, 2026-12-07); by "is this level Comprehensive"
+    True: "Every point of the document, word for word, not by AI. Left out: headers and footers, page numbers, figure "
+          "captions, repeats, and picture text on slides that have their own.",
+    False: "This level's points, word for word, not by AI. Comprehensive gives every point."}
 COPY_BRIEF = "#copy-brief"       # the AI box's Copy
 STYLE_NAMES = {"casual": "Casual", "exam": "Exam"}
 COPIED_HEAD = "AI brief ({style}, {level}), written by AI from the document's own lines; check it against them."
+COPIED_EXAM = "Exam notes ({level}): the document's own lines, word for word."
 LINK_CHARS = 32     # a section name used as a reference is shortened beyond this
 EMPTY = {
     "no_text": "No text was read from this document, so there is nothing to summarize.",
@@ -141,25 +144,29 @@ def to_html(summary, t, details=False, brief_open=False, brief_status="", brief_
     if summary.brief_text or brief_status:
         # the brief in its own box, so it is never taken for the document's words; its lines one click away
         quiet = f'color:{t["secondary"]}; font-size:{tk.TEXT_CAPTION}px;'
+        exam = brief_style == "exam"
         a = lambda href, text: f'<a href="{href}" style="color:{t["link"]}; text-decoration:none;">{text}</a>'
         switch = (f'<span style="color:{t["text"]};">{STYLE_NAMES[brief_style]}</span>'
                   if brief_style in STYLE_NAMES else "")       # the style it was written in; switched above the box
         copy = ("Copied" if copied else a(COPY_BRIEF, "Copy")) if summary.brief_text and not brief_status else ""
         caption = (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:{tk.RELATED}px; {quiet}">'
-                   f'<tr><td><span style="font-weight:{tk.WEIGHT_STRONG}; letter-spacing:{tk.SPACED}px;">AI BRIEF</span>'
-                   f'{" &nbsp;·&nbsp; " + switch if switch else ""}</td><td align="right">{copy}</td></tr></table>')
-        inner = [caption] + [  # "# " starts a section heading of an Exam brief
+                   f'<tr><td><span style="font-weight:{tk.WEIGHT_STRONG}; letter-spacing:{tk.SPACED}px;">'
+                   f'{"EXAM NOTES" if exam else "AI BRIEF"}</span>'
+                   f'{" &nbsp;·&nbsp; " + switch if switch and not exam else ""}</td>'
+                   f'<td align="right">{copy}</td></tr></table>')
+        inner = [caption] + [  # "# " starts a section heading of Exam notes; each of their other lines is a point
             f'<p style="margin-top:{tk.RELATED}px; margin-bottom:{tk.TIGHT}px; font-weight:{tk.WEIGHT_STRONG};">'
             f'{escape(p[2:])}</p>' if p.startswith("# ") else
+            f'<table cellspacing="0" cellpadding="0" style="margin-top:0; margin-bottom:{tk.TIGHT + 2}px;"><tr>'
+            f'<td width="{tk.GROUP}">•</td><td>{escape(p)}</td></tr></table>' if exam else
             f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px;">{escape(p)}</p>'
             for p in summary.brief_text.split("\n") if p.strip()]
         if brief_status:
             inner.append(f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px; {small}"><i>{escape(brief_status)}</i></p>')
         n = len(summary.brief_lines)
-        if brief_style == "exam":        # written from the lines below: nothing to show apart
-            n = len(summary.lines)
+        if exam:
             inner.append(f'<p style="margin-top:{tk.TIGHT}px; margin-bottom:0; {small}">'
-                         f'{escape(EXAM_NOTE.format(n=f"{n} line" + "s" * (n != 1)))}</p>')
+                         f'{escape(EXAM_NOTE[summary.level == "comprehensive"])}</p>')
         elif n:
             toggle = "Hide them" if brief_open else "Show them"
             inner.append(f'<p style="margin-top:{tk.TIGHT}px; margin-bottom:0; {small}">'

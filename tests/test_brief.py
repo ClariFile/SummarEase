@@ -56,8 +56,6 @@ def test_the_prompt_holds_only_the_lines_and_forbids_invention():
     assert "ONLY the information in the points" in p and "do not add facts" in p
     assert brief.suffix_for("brief") != brief.suffix_for("key")         # the level sets the length
     assert "your own words" in brief.suffix_for("key")                  # casual, the default
-    exam = brief.suffix_for("key", "exam")                              # exam: the document's wording, condensed
-    assert "own wording" in exam and "Do not paraphrase" in exam and "your own words" not in exam
     assert brief.MAX_NEW["brief"] < brief.MAX_NEW["key"] < brief.MAX_NEW["detailed"] < brief.MAX_NEW["comprehensive"]
 
 
@@ -165,32 +163,6 @@ def test_the_style_is_read_with_each_brief(served, monkeypatch):
     send(("write", 2, 1, "key"))                                        # an older caller: casual
     until("done")
     assert asked == [("key", "exam"), ("key", "casual")]
-
-
-def test_an_exam_sentence_in_the_documents_words_is_kept_and_a_reworded_one_gives_way_to_the_line():
-    lines = ["Software engineering is a fundamental concept for application engineering.",
-             "It is also used in building application infrastructures as well.",
-             "The waterfall model is a sequential design process."]
-    used = set()
-    joined = ("Software engineering is a fundamental concept for application engineering and used in building "
-              "application infrastructures.")
-    assert brief.faithful(joined, lines, used) == joined and used == {0, 1}          # joined and trimmed: kept
-    reworded = "The waterfall model is a linear approach where stages follow one another."
-    assert brief.faithful(reworded, lines, used) == lines[2]                         # reworded: the line instead
-    assert brief.faithful("Cats are nice.", lines, set()) == ""                      # from nowhere: dropped
-
-
-def test_an_exam_brief_is_written_section_by_section_and_checked(served, monkeypatch):
-    send, until = served
-    said = [" The", " committee", " met", " and", " read", " the", " minutes.", " Remote", " work", " rocks",
-            " hugely", " today.", " And"]                                       # faithful, reworded, unfinished
-    monkeypatch.setattr(FakeTok, "create_stream", lambda self: types.SimpleNamespace(
-        decode=lambda t: said[t - 1] if t <= len(said) else " x"))
-    FakeGenerator.words = len(said)
-    lines = ["The committee met and read the minutes.", "The survey found that remote staff are more satisfied."]
-    send(("exam", 1, [("Minutes", lines)]))                              # no reading of the document needed
-    text = "".join(m[2] for m in until("done") if m[0] == "chunk")
-    assert text == "# Minutes\nThe committee met and read the minutes. " + lines[1]
 
 
 def test_a_new_document_or_cancel_stops_a_brief_being_written(served):
@@ -302,8 +274,8 @@ def test_the_brief_box_offers_copy_and_the_two_styles():
     t = tk.THEMES["light"]
     casual = present.to_html(s, t, brief_style="casual")
     assert f'href="{present.COPY_BRIEF}"' in casual and "Casual" in casual and "Written by AI" in casual
-    exam = present.to_html(s, t, brief_style="exam", copied=True)
-    assert "Condensed by AI" in exam and "Copied" in exam and present.COPY_BRIEF not in exam
+    exam = present.to_html(s, t, brief_style="exam", copied=True)                  # Exam notes: not AI
+    assert "EXAM NOTES" in exam and "not by AI" in exam and "AI BRIEF" not in exam and "Copied" in exam
     writing = present.to_html(s, t, brief_status="Writing…", brief_style="casual")
     assert present.COPY_BRIEF not in writing                            # nothing half-written is copied
 

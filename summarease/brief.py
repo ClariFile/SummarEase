@@ -106,26 +106,32 @@ def whole_sentences(text):
     return text[:cut + 1].rstrip() if cut > 0 else text
 
 
-# Exam (owner's choices, 2026-12-07): every point of the document (summarize.exam_sections), shortened by the model a
-# few points at a time by deleting words only, under strict control (settle): what it writes for a point is laid back
-# onto the point's own words, in their order (project), so a word it changed or added is dropped, never shown; the
-# result stands only if it keeps the point's term, label, numbers, "not", "can" and "must" and most of its words
-# (_keeps), else the point is shown word for word. So every point is shown, once, in order, in the document's words.
-EXAM_ASK = ("For each point, copy the point again with its unneeded words removed. Copy; do not rewrite. Every "
-            "word you write must appear in that point, in the same order.\n"     # invented examples: no document's words
-            "Example point: The cache is also a small and very fast memory that is placed near the processor.\n"
-            "Copy: The cache is a small fast memory near the processor.\n"
-            "Example point: Backups should be tested regularly. In most cases, an untested backup cannot be trusted.\n"
-            "Copy: Backups should be tested regularly. An untested backup cannot be trusted.\n"
-            "Write one copy per line, in the same order.")
+# Exam (owner's choices, 2026-12-07 and 12-08): every point of the document (summarize.exam_sections), written by the
+# model a few points at a time as near-exact notes: the point's own wording, shorter, a hard word swapped for a simpler
+# one ("fundamental" for "basic"), under strict control (settle): a note stands only if it keeps the point's term,
+# label, names, numbers and "not"/"can"/"must" words, adds none of those, keeps half its meaningful words and brings in
+# few new ones, and is no longer than the point (_keeps); else the point is shown word for word. So every point is
+# shown, once, in order, close to the document's words.
+EXAM_ASK = ("Rewrite each point as a short exam note in simple words. Keep the point's own wording where you can: "
+            "only cut filler, shorten, and swap a hard word for a simpler one. Keep every term, name, number and "
+            "'not' exactly. Do not abbreviate. Add nothing that is not in the point.\n"           # invented examples: no document's words
+            "Example point: Scalability: the fundamental ability of a system to handle a growing amount of work by "
+            "adding resources.\n"
+            "Note: Scalability: the basic ability of a system to handle more work by adding resources.\n"
+            "Example point: The garden was exquisite, and visitors frequently remarked that it could not be "
+            "improved upon.\n"
+            "Note: The garden was amazing; visitors often said it could not be improved.\n"
+            "Write one note per line, in the same order.")
 EXAM_LINES = 4          # points given to the model at a time: few enough that it keeps to them
+EXAM_SHORT = 5          # a point of this many words or fewer (a title, a term) is shown as it is, never sent
 EXAM_LIMIT = 900        # seconds for a whole Exam: every section is written in turn
 STOP = frozenset("a an the and or but of to in on at by for with from into as is are was were be been being it its "
                  "this that these those which who whom whose when where while than then so such also very has have "
                  "had do does did".split())
 MUST = frozenset("not no nor never without cannot can could may might will would should must all any each every both "
                  "only none".split())    # meaning words: a shortened point that drops one of its own is refused
-COVER = 0.75            # a shortened point keeps this share of its meaningful words
+COVER = 0.5             # a note keeps this share of its point's meaningful words (word stems: "drains" is "drain")
+NEW = 0.4               # and at most this share of its own meaningful words are new (one, in a short note)
 
 
 def _content(text):
@@ -139,56 +145,54 @@ def _label(point):
     return head.casefold() + ":" if sep and len(head.split()) <= 4 else ""
 
 
-def _key(token):
-    return re.sub(r"\W+", "", token.casefold())
+def _stems(text):
+    """Its meaningful words, each cut to five letters, so "drains", "drained" and "drainage" count as one word.
+    ponytail: a crude stem, no dictionary; a real stemmer if it lets a different word through."""
+    return {w[:5] for w in _content(text)}
 
 
-def project(point, written):
-    """The point's own words that the model kept, in the point's order and as the point writes them (punctuation
-    included): the longest run of the point's words, in order, that is also in what it wrote. Nothing else gets in."""
-    a, b = point.split(), [_key(t) for t in written.split()]
-    ka = [_key(t) for t in a]
-    best = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]
-    for i in range(len(a) - 1, -1, -1):
-        for j in range(len(b) - 1, -1, -1):
-            best[i][j] = best[i + 1][j + 1] + 1 if ka[i] and ka[i] == b[j] else max(best[i + 1][j], best[i][j + 1])
-    out, i, j = [], 0, 0
-    while i < len(a) and j < len(b):
-        if ka[i] and ka[i] == b[j]:
-            out.append(a[i])
-            i, j = i + 1, j + 1
-        elif best[i + 1][j] >= best[i][j + 1]:
-            i += 1
-        else:
-            j += 1
-    return " ".join(out)
+def _names(point):
+    """Words that must come through as written: numbers, acronyms ("NPK") and capitalised words inside a sentence."""
+    out = set()
+    for m in re.finditer(r"\w+", point):
+        w, before = m.group(), point[:m.start()].rstrip()
+        if any(c.isdigit() for c in w) or (len(w) > 1 and w.isupper()) or \
+                (w[0].isupper() and before and before[-1] not in ".!?:;"):
+            out.add(w.casefold())
+    return out
 
 
-def _keeps(text, point):
-    """Whether a shortened point may stand for the point: it starts as the point starts (the term it defines comes
-    first), keeps its label, every MUST word and number, and COVER of its meaningful words."""
-    words, have = set(_content(text)), _content(point)
-    need = set(have)
-    must = {w for w in need if w in MUST or any(c.isdigit() for c in w)}
-    return bool(have) and text.split()[0] == point.split()[0] and must <= words \
-        and len(need & words) >= COVER * len(need) and _label(point) in text.casefold()
+def _keeps(note, point):
+    """Whether a note may stand for its point: it is no longer, starts with the point's label, keeps every MUST word
+    and name (_names) of the point and adds none, keeps COVER of its meaningful words, and at most NEW of its own
+    meaningful words (one, in a short note) are not the point's."""
+    words, said = set(re.findall(r"\w+", note.casefold())), set(re.findall(r"\w+", point.casefold()))
+    must = {w for w in said if w in MUST} | _names(point)
+    added = {w for w in words - said if w in MUST or any(c.isdigit() for c in w)}
+    have, mine = _stems(point), _stems(note)
+    return bool(have) and len(note.split()) <= len(point.split()) and not added and must <= words \
+        and note.casefold().startswith(_label(point)) and len(have & mine) >= COVER * len(have) \
+        and len(mine - have) <= max(1, NEW * len(mine))
 
 
 def settle(points, lines):
-    """What is shown for a chunk of points, in their order: for each point, what the model wrote for it (a line goes to
-    the point it shares most meaningful words with), laid back onto the point's own words (project), if that keeps the
-    point (_keeps); otherwise the point, word for word. Every point is shown once, only ever in its own words."""
-    source = [set(_content(p)) for p in points]
-    mine = {i: [] for i in range(len(points))}
-    for line in lines:
-        words = set(_content(line))
-        best = max(range(len(points)), key=lambda i: (len(source[i] & words), -i))
-        if source[best] & words:
-            mine[best].append(line)
+    """What is shown for a chunk of points, in their order: for each point, the note the model wrote for it (in order
+    when it wrote one per point, else each line goes to the point it shares most words with), if it keeps the point
+    (_keeps); otherwise the point, word for word. Every point is shown once."""
+    if len(lines) == len(points):
+        mine = {i: [line] for i, line in enumerate(lines)}
+    else:
+        source, mine = [_stems(p) for p in points], {i: [] for i in range(len(points))}
+        for line in lines:
+            best = max(range(len(points)), key=lambda i: (len(source[i] & _stems(line)), -i))
+            if source[best] & _stems(line):
+                mine[best].append(line)
     out = []
     for i, point in enumerate(points):
-        text = project(point, " ".join(mine[i]))
-        out.append(text if text and _keeps(text, point) else point)
+        note = " ".join(mine.get(i, []))
+        if note and point[-1] in ".!?" and note[-1].isalnum():
+            note += point[-1]                       # the point's full stop, if the note left it off
+        out.append(note if note and _keeps(note, point) else point)
     return out
 
 
@@ -215,7 +219,12 @@ def _write_exam(conn, og, model, tok, rid, sections, interrupted):
         if heading:
             say(f"# {heading}")
         for k in range(0, len(section), EXAM_LINES):
-            points = section[k:k + EXAM_LINES]
+            chunk = section[k:k + EXAM_LINES]
+            points = [p for p in chunk if len(p.split()) > EXAM_SHORT]   # a title or a term: nothing to shorten,
+            if not points:                                               # and the model would add to it
+                for point in chunk:
+                    say(point)
+                continue
             ids = tok.encode(exam_points(points))
             limit = len(tok.encode(" ".join(points))) + 40      # condensed: never longer than the points themselves
             if gen is None or len(ids) + limit + TAIL > room:    # one generator, its instructions read once
@@ -236,11 +245,13 @@ def _write_exam(conn, og, model, tok, rid, sections, interrupted):
                     break
                 if interrupted(("prepare", "write", "exam", "cancel", "stop")):
                     return False
-            lines = [l.strip().lstrip("-*• ").strip() for l in written.split("\n")]
+            lines = [re.sub(r"^(note|copy)\s*:\s*", "", l.strip().lstrip("-*• ").strip(), flags=re.I)
+                     for l in written.split("\n")]                  # "Note:" as in the examples is not the note's
             if not gen.is_done() and not written.endswith("\n"):
                 lines = lines[:-1]                               # a line cut by the limit is not used half
-            for line in settle(points, [l for l in lines if l]):
-                say(line)
+            notes = iter(settle(points, [l for l in lines if l]))
+            for point in chunk:
+                say(next(notes) if point in points else point)
     return True
 
 

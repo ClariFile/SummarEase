@@ -509,6 +509,12 @@ def test_the_ai_box_copies_the_brief_headed_as_ai_and_switches_style(window, mon
     window.style_switch.setCurrentIndex(window.style_switch.findData("exam"))       # chosen, not yet written
     assert asked == [] and window.settings.value("brief_style") == "exam"
     assert window.summarize_button.text() == "Summarize"
+    assert window.chosen_level() == "detailed" and window.level.muted == {0, 1, 3}  # Exam: Detailed only
+    QTest.mouseClick(window.level, Qt.LeftButton, pos=window.level._rects()[0].center().toPoint())
+    assert window.chosen_level() == "detailed"                                     # a muted level can't be chosen
+    window.style_switch.setCurrentIndex(window.style_switch.findData("casual"))
+    assert window.chosen_level() == "key" and not window.level.muted               # the level before comes back
+    window.style_switch.setCurrentIndex(window.style_switch.findData("exam"))
     window.summarize_button.click()
     wait(lambda: window.sum_job is None)
     points = [p for _, ps in asked[0] for p in ps]                                 # every point, whatever the level
@@ -520,4 +526,4 @@ def test_the_ai_box_copies_the_brief_headed_as_ai_and_switches_style(window, mon
     window.render_summary()
     assert "AI EXAM NOTES" in window.summary_view.toPlainText()
     window.follow(QUrl("#copy-brief"), "summary")
-    assert QGuiApplication.clipboard().text().startswith("Exam notes: every point of the document, condensed by AI")
+    assert QGuiApplication.clipboard().text().startswith("Exam notes: every point of the document, shortened by AI")

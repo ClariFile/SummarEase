@@ -1,6 +1,29 @@
 # SummarEase status
 
-2026-12-07 · decision record 1.3
+2026-12-08 · decision record 1.3
+
+## Exam: near-exact notes, Detailed only; a gap under the summary controls (2026-12-08, owner's choices)
+
+- **Asked:** Exam gave the document's exact lines; the owner wants near-exact notes: shorter, simpler words
+  ("fundamental" to "basic"), still close to the document's wording. Exam only at Detailed, the other levels muted.
+  The summary box touched the controls above it. A footer with its page number before it on some pages and after it
+  on others ("5 Footer", "Footer 6") was shown as a point.
+- **What it does:** `brief.EXAM_ASK` asks for short notes in simple words that keep the point's wording, terms,
+  names, numbers and "not", without abbreviating (invented examples). Points of 5 words or fewer (titles, terms) are
+  shown as they are and never sent (the model was inventing definitions for them). `brief.settle` pairs notes with
+  points in order and `_keeps` takes a note only if it is no longer than its point, starts with its label, keeps every
+  not/can/must word, number, acronym and capitalised name and adds none, keeps half its point's meaningful words
+  (five-letter stems) and at most 2 in 5 of its own are new (one, in a short note); otherwise the point word for word.
+  `project` (delete-only) is gone. In the window, choosing Exam moves the level to Detailed and mutes the others
+  (`Segmented.set_muted`: greyed, no hover, not clickable or keyable, a tooltip says why); Casual or the brief off
+  brings the level back. `card()` ends its controls with a 16 px space and a hairline, as its header does. A footer
+  is matched with its numbers set aside wherever they are (`summarize._bare`).
+- **Measured** on two of the owner's development lectures, first 30 points each (not a claim beyond them), offline on
+  the owner's CPU: 122 s with 4 rewritten (216 to 215 words); 161 s with 8 rewritten (459 to 407 words). Refused
+  notes had invented definitions, abbreviations ("Info & Org") or lost words; those points stay word for word.
+- **Record:** C16 still describes the record-1.2 Exam (one new word in ten); an update is proposed to the owner, not
+  written.
+- **Checked:** full suite (258), offscreen render of the gap and the muted levels, privacy audit.
 
 ## Exam: every point, shortened by AI only in the document's own words (2026-12-07, owner's choices)
 

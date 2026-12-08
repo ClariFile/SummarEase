@@ -12,14 +12,14 @@ BRIEF_LINES = "#brief-lines"     # the link that shows or hides the lines an AI 
 BRIEF_NOTE = ("Written by AI from {n} of the document’s own lines, in the model’s words, not the document’s. It can "
               "occasionally rephrase something inexactly: check it against those lines, the extracted text and the "
               "original.")
-EXAM_NOTE = ("Every point of the document, condensed by AI in the document's own words. A sentence is kept only if "
-             "every meaningful word in it is the document's and it keeps each point it uses, with its label, numbers "
-             "and 'not'; otherwise the document's lines are shown word for word, and a point the AI left out is "
-             "given back word for word.")
+EXAM_NOTE = ("Every point of the document, rewritten by AI as shorter notes close to the document's wording, some "
+             "words made simpler. A note is kept only if it keeps its point's label, names, numbers and 'not', adds "
+             "none, keeps half its point's words and brings in few new ones; otherwise the point is shown word for "
+             "word, as is a point the AI left out.")
 COPY_BRIEF = "#copy-brief"       # the AI box's Copy
 STYLE_NAMES = {"casual": "Casual", "exam": "Exam"}
 COPIED_HEAD = "AI brief ({style}, {level}), written by AI from the document's own lines; check it against them."
-COPIED_EXAM = "Exam notes: every point of the document, condensed by AI in the document's own words."
+COPIED_EXAM = "Exam notes: every point of the document, shortened by AI close to the document's wording."
 LINK_CHARS = 32     # a section name used as a reference is shortened beyond this
 EMPTY = {
     "no_text": "No text was read from this document, so there is nothing to summarize.",

@@ -165,34 +165,41 @@ def test_the_style_is_read_with_each_brief(served, monkeypatch):
     assert asked == [("key", "exam"), ("key", "casual")]
 
 
-# -- Exam: every point, shortened only in the document's own words ---------------------------------------------
-def test_an_exam_point_is_shortened_only_in_its_own_words_and_only_if_it_keeps_its_meaning():
-    point = "Loam: Loam holds water well and is also easy to dig."
-    assert brief.settle([point], ["Loam: Loam holds water well and is easy to dig."]) == [
-        "Loam: Loam holds water well and is easy to dig."]                       # filler dropped: kept
-    assert brief.settle([point], ["Loam: Loam holds water nicely and is easy to dig."]) == [
-        "Loam: Loam holds water and is easy to dig."]                            # a changed word never shows
-    clay = "Clay does not drain very well."
-    for written in ["Loam keeps moisture and digs easily.",                      # reworded: too little of it left
-                    "holds water well and is easy to dig."]:                     # its term lost
-        assert brief.settle([point], [written]) == [point]
-    soil = "Best soil: loam holds water well."
-    assert brief.settle([soil], ["loam holds water well."]) == [soil]          # its label lost
-    assert brief.settle([clay], ["Clay does drain very well."]) == [clay]       # its "not" lost
-    assert brief.settle([point, clay], ["Clay does not drain well."]) == [point, "Clay does not drain well."]
+# -- Exam: every point, as a near-exact note -------------------------------------------------------------------
+def test_an_exam_note_is_near_exact_simpler_and_kept_only_if_it_keeps_the_point():
+    point = "Loam: Loam holds water well and is also exceptionally easy to dig."
+    for note in ["Loam: Loam holds water well and is easy to dig.",               # filler dropped
+                 "Loam: Loam holds water well and is very easy to dig.",          # a simpler word
+                 "Loam: holds water well and is simple to dig"]:                  # shorter, a word swapped
+        assert brief.settle([point], [note]) == [note.rstrip(".") + "."]
+    for note in ["Loam keeps moisture and digs easily.",                         # reworded: label and words lost
+                 "Loam: Loam is a rich soil, holds water, drains, and feeds roots well.",   # new content
+                 "Loam: Loam holds water well and is also exceptionally easy to dig in every season."]:  # longer
+        assert brief.settle([point], [note]) == [point]
+    clay = "Clay does not drain very well in the NPK beds."
+    for note in ["Clay drains very well in the NPK beds.",                       # its "not" lost
+                 "Clay does not drain well in the beds.",                        # its name lost
+                 "Clay does not drain well in 2 NPK beds.",                      # a number added
+                 "Clay can not drain well in the NPK beds."]:                    # a "can" added
+        assert brief.settle([clay], [note]) == [clay]
+    assert brief.settle([clay], ["Clay does not drain well in NPK beds."]) == ["Clay does not drain well in NPK beds."]
+    assert brief.settle([point, clay], ["Clay does not drain well in NPK beds."]) == [
+        point, "Clay does not drain well in NPK beds."]
     # every point once, in order: one the model left out comes back word for word
 
 
 def test_exam_is_written_point_by_point_and_needs_no_reading(served, monkeypatch):
     send, until = served
-    said = ["Clay", " drains", " badly.", "\n", "Sand", " drains", " fast", "\n"]
+    said = ["Note: Clay", " drains", " badly", " in", " winter.", "\n", "Sand", " drains", " fast", " and", " warms",
+            " early", "\n"]
     monkeypatch.setattr(FakeTok, "create_stream", lambda self: types.SimpleNamespace(
         decode=lambda t: said[t - 1] if t <= len(said) else ""))
     FakeGenerator.words = len(said)
-    points = ["Clay does not drain well.", "Sand drains fast."]
+    points = ["Loam", "Clay does not drain very well in winter.", "Sand drains fast and warms up early."]
     send(("exam", 1, [("Soil", points)]))                                # no reading of the document needed
     text = "".join(m[2] for m in until("done") if m[0] == "chunk")
-    assert text == "# Soil\nClay does not drain well.\nSand drains fast."   # the reworded one: word for word
+    assert text == ("# Soil\nLoam\nClay does not drain very well in winter.\nSand drains fast and warms early.")
+    # a term alone is not sent; the note that lost "not": word for word; "Note:" is not part of a note
 
 
 def test_a_new_document_or_cancel_stops_a_brief_being_written(served):
@@ -305,7 +312,7 @@ def test_the_brief_box_offers_copy_and_the_two_styles():
     casual = present.to_html(s, t, brief_style="casual")
     assert f'href="{present.COPY_BRIEF}"' in casual and "Casual" in casual and "Written by AI" in casual
     exam = present.to_html(s, t, brief_style="exam", copied=True)
-    assert "AI EXAM NOTES" in exam and "condensed by AI in the document" in exam and "Copied" in exam
+    assert "AI EXAM NOTES" in exam and "rewritten by AI as shorter notes" in exam and "Copied" in exam
     writing = present.to_html(s, t, brief_status="Writing…", brief_style="casual")
     assert present.COPY_BRIEF not in writing                            # nothing half-written is copied
 

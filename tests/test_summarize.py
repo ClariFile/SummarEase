@@ -266,4 +266,6 @@ def test_exam_points_are_every_point_word_for_word_with_its_label():
 def test_a_footer_whose_page_number_changes_is_still_a_footer():
     blocks = [Block("paragraph", f"{n}/9 Garden Club", unit=n) for n in range(1, 10)]
     blocks += [Block("paragraph", "Plant 3 rows of beans", unit=2), Block("paragraph", "Plant 4 rows of peas", unit=3)]
-    assert _numbered(blocks, 9) == frozenset({"#/# Garden Club"})        # the rows of beans are on 2 pages only
+    assert _numbered(blocks, 9) == frozenset({"/ Garden Club"})          # the rows of beans are on 2 pages only
+    moved = [Block("paragraph", f"{n} Garden Club" if n % 3 else f"Garden Club {n}", unit=n) for n in range(1, 10)]
+    assert _numbered(moved, 9) == frozenset({"Garden Club"})             # its number before or after it: one footer

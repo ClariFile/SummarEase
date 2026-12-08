@@ -292,6 +292,7 @@ class Segmented(QWidget):
         self.setCursor(Qt.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.items, self.index, self.hover = [], -1, -1
+        self.muted = set()             # choices shown but not open just now (set_muted)
         self.colors = tk.THEMES["light"]
         self.pill = QRectF()
         self.slide = QVariantAnimation(self)
@@ -335,6 +336,12 @@ class Segmented(QWidget):
         self.setAccessibleDescription(self.items[i][0])
         self.update()
         self.currentIndexChanged.emit(i)
+
+    def set_muted(self, indices, why=""):
+        """Grey out these choices and keep them from being chosen; `why` becomes the tooltip."""
+        self.muted = set(indices)
+        self.setToolTip(why if self.muted else "")
+        self.update()
 
     def set_colors(self, t):
         self.colors = t
@@ -386,7 +393,7 @@ class Segmented(QWidget):
             chosen = i == self.index
             font.setWeight(QFont.Weight(tk.WEIGHT_STRONG) if chosen else QFont.Normal)
             p.setFont(font)
-            p.setPen(QColor(t["disabled"] if not self.isEnabled() else
+            p.setPen(QColor(t["disabled"] if not self.isEnabled() or i in self.muted else
                             t["text"] if chosen or i == self.hover else t["secondary"]))
             p.drawText(rect, Qt.AlignCenter, text)
         p.end()
@@ -398,13 +405,14 @@ class Segmented(QWidget):
             self.pill = self._rects()[self.index]
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.LeftButton and (i := self._at(e.position())) >= 0:
+        if e.button() == Qt.LeftButton and (i := self._at(e.position())) >= 0 and i not in self.muted:
             self.setFocus(Qt.MouseFocusReason)
             self.setCurrentIndex(i)
             self.activated.emit(i)
 
     def mouseMoveEvent(self, e):
         i = self._at(e.position())
+        i = -1 if i in self.muted else i
         if i != self.hover:
             self.hover = i
             self.update()
@@ -419,8 +427,10 @@ class Segmented(QWidget):
         if target is None:
             super().keyPressEvent(e)
         else:
-            self.setCurrentIndex(max(0, min(last, target)))
-            self.activated.emit(self.index)
+            target = max(0, min(last, target))
+            if target not in self.muted:
+                self.setCurrentIndex(target)
+                self.activated.emit(self.index)
 
     def focusInEvent(self, e):
         super().focusInEvent(e)
@@ -1039,6 +1049,11 @@ def card(title, body, status=None, right=(), rows=(), inset=0):
         for row in rows:
             (controls.addLayout if isinstance(row, (QHBoxLayout, QVBoxLayout)) else controls.addWidget)(row)
         box.addLayout(controls)
+        box.addSpacing(tk.GROUP)                    # the controls end as the header does: space, then a hairline
+        under = QFrame()
+        under.setObjectName("rule")
+        under.setFixedHeight(tk.HAIR)
+        box.addWidget(under)
     if inset:
         holder = QWidget()
         holder.setObjectName("cardbody")
@@ -1283,7 +1298,8 @@ class MainWindow(QMainWindow):
             self.style_switch.addItem(name, key)
         self.style_switch.setCurrentIndex(self.style_switch.findData(self.brief_style))
         self.style_switch.setToolTip("Casual: an AI brief, in its own plain words. Exam: every point of the "
-                                     "document for revision, condensed by AI only in the document's own words.")
+                                     "document for revision, shortened by AI close to the document's wording "
+                                     "(Detailed level only).")
         self.style_switch.currentIndexChanged.connect(lambda: self.set_brief_style(self.style_switch.currentData()))
         meaning = QHBoxLayout()
         meaning.setSpacing(tk.RELATED)
@@ -1356,8 +1372,8 @@ class MainWindow(QMainWindow):
         zoom = self.settings.value("zoom", 1.0, type=float)
         if zoom != 1.0:
             self._apply_zoom(zoom)
-        self.refresh_summary_controls()
         self._show_style()
+        self.refresh_summary_controls()
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -1896,6 +1912,7 @@ class MainWindow(QMainWindow):
     def refresh_summary_controls(self):
         """The level's one-line explanation, the summary's counts in its header, and a line below the picker only
         when there is something to say: a problem, or why there is no brief."""
+        self._lock_level()
         level = self.chosen_level()
         self.hint.setText(LEVEL_HINTS[level])
         self.refresh_buttons()
@@ -1921,6 +1938,22 @@ class MainWindow(QMainWindow):
         else:
             text = ""
         self.say(text, "error" if state == "error" else "")
+
+    def _lock_level(self):
+        """Exam notes are written from the Detailed level only (owner, 2026-12-08): the other levels are muted while
+        Exam is on, and the level chosen before comes back with Casual or with the brief off."""
+        exam = not self.style_switch.isHidden() and self.brief_style == "exam"
+        if exam == bool(self.level.muted):
+            return
+        detailed = LEVELS.index("detailed")
+        if exam:
+            self.level_before_exam = self.chosen_level()
+            self.level.set_muted([i for i in range(len(LEVELS)) if i != detailed],
+                                 "Exam notes are written from the Detailed level.")
+            self.level.setCurrentIndex(detailed)
+        else:
+            self.level.set_muted([])
+            self.level.setCurrentIndex(LEVELS.index(getattr(self, "level_before_exam", DEFAULT_LEVEL)))
 
     def say(self, text, state=""):
         """The line under the level picker: hidden when there is nothing to say."""

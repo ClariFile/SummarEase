@@ -74,7 +74,7 @@ class Source:
     repeated: frozenset = frozenset()   # headers, footers: lines on at least half the units (spaces normalized)
     template: frozenset = frozenset()   # the reader's template lines, digits as # ("Page # of #")
     hidden: frozenset = frozenset()     # hidden slides: like speaker notes, shown only at Comprehensive
-    numbered: frozenset = frozenset()   # lines on half the units once numbers are set aside ("#/# Garden Club")
+    numbered: frozenset = frozenset()   # lines on half the units once numbers are set aside (_bare)
 
 
 @dataclass
@@ -120,6 +120,11 @@ def source_from_record(record, blocks):
                   _numbered(blocks, len(record.units)))
 
 
+def _bare(text):
+    """A line with its numbers set aside, wherever they are: "5 Garden Club" and "Garden Club 6" are one footer."""
+    return " ".join(re.sub(r"[0-9]+", " ", norm(text)).split())
+
+
 def _numbered(blocks, units):
     """Headers and footers whose number changes from page to page ("10/14 Garden Club"), which the reader's
     recurring lines miss: lines with a number that, numbers set aside, are on at least half the units (3 or more)."""
@@ -128,7 +133,7 @@ def _numbered(blocks, units):
         if b.kind in ("paragraph", "heading", "title") and b.unit is not None:
             for line in b.text.split(chr(10)):
                 if re.search(r"[0-9]", line):
-                    on[re.sub(r"[0-9]+", "#", norm(line))].add(b.unit)
+                    on[_bare(line)].add(b.unit)
     need = max(3, math.ceil(units / 2))
     return frozenset(k for k, us in on.items() if len(us) >= need)
 
@@ -209,7 +214,7 @@ def sections_of(src):
 def _repeated(src, text):
     """A header, footer or template line: not summary material."""
     return norm(text) in src.repeated or re.sub(r"\d", "#", norm(text)) in src.template \
-        or re.sub(r"[0-9]+", "#", norm(text)) in src.numbered
+        or (re.search(r"[0-9]", text) and _bare(text) in src.numbered)
 
 
 def _ranges(lines):

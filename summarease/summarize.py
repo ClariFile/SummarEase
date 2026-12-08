@@ -520,11 +520,25 @@ def _place(src, l):
     return None
 
 
-def _last_top(src, l, top):
-    """The top of the last drawn line of a line that runs over several (the drawn line it ends with), else top."""
+def _end(src, l, p):
+    """Where a line that runs over several drawn lines ends, (top, left, right): the drawn line it ends with, at or
+    below where it starts (p), else p's."""
     key = _plain(l.text)
-    ends = [t for k, _, t, _ in src.places.get(l.unit, ()) if t >= top and key.endswith(k)]
-    return min(ends) if ends else top
+    ends = [(t, x0, x1) for k, x0, t, x1 in src.places.get(l.unit, ()) if t >= p[1] and key.endswith(k)]
+    return min(ends) if ends else (p[1], p[0], p[2])
+
+
+def _carries(src, a, b, inside=False):
+    """Whether line b is drawn just under where line a ends, across its width: one line carried onto the next
+    ("The timer will" / "then open …"); inside: set in within a's width ("Drip" / "A/C" centred in a
+    shape), not starting where it does, as a table's next cell would."""
+    p = _place(src, a)
+    if p is None or a.unit != b.unit:
+        return False
+    top, x0, x1 = _end(src, a, p)
+    key = _plain(b.text)
+    return any(0 < t - top < WRAP_GAP and (x0 + SIDE < left and right < x1 if inside else left < x1 and x0 < right)
+               for k, left, t, right in src.places.get(b.unit, ()) if k == key or key.startswith(k + " "))
 
 
 def _drawn(src, lines):
@@ -551,7 +565,7 @@ def _drawn(src, lines):
         if src.places.get(unit) and _one_column(src, unit) and all(where[l.id] for l in run if _text_line(src, l)):
             run = sorted(run, key=lambda l: where[l.id][1] if where[l.id] else math.inf)
             body = [l for l in run if _text_line(src, l) and not ABBREVIATION.fullmatch(_plain(l.text))]
-            before = {b.id: (where[a.id][0], _last_top(src, a, where[a.id][1])) for a, b in zip(body, body[1:])}
+            before = {b.id: (where[a.id][0], _end(src, a, where[a.id])[0]) for a, b in zip(body, body[1:])}
             wraps = lambda l: (p := before.get(l.id)) and 0 < where[l.id][1] - p[1] < WRAP_GAP \
                 and where[l.id][0] > p[0] + SIDE        # just under the line before ends, set in: it carries on
             moved |= {a.id for a, b in zip(body, body[1:]) if titled(a) and not wraps(a) and described(b)
@@ -603,7 +617,7 @@ def exam_sections(src):
             if src.unit in ("page", "slide"):
                 text = re.sub(rf"\s+{l.unit}$", "", text)
             text = re.sub(r"\s+([:;,!?])", r"\1", text)
-            if _repeated(src, l.text) or not re.search(r"[A-Za-z]{2}", text) or (l.kind == "ocr" and native) \
+            if _repeated(src, l.text) or not re.search(r"[A-Za-z].*[A-Za-z]", text) or (l.kind == "ocr" and native) \
                     or (CAPTION.match(text) and len(text.split()) <= CAPTION_WORDS):
                 return ""
             if text[:1].isupper():                      # a table's term run into its definition: "Term Term is …"
@@ -632,7 +646,7 @@ def exam_sections(src):
         if head is None:                                    # a slide whose title the reader found among its lines
             head = next((l for l in s.lines if l.kind == "heading" and clean(l)), None)
         lines, moved, tails, ordered = _drawn(src, s.lines)
-        rows, units, label = [], [], None
+        rows, units, label, prev = [], [], None, None
         for l in lines:
             if l is head:
                 continue
@@ -653,6 +667,11 @@ def exam_sections(src):
                     rows.append(label + (" " if label.endswith((":", "-", "–")) else ": ") + text)
                     units.append(l.unit)
                     label = None
+                elif rows and not marked and prev and units[-1] == l.unit and not rows[-1].startswith(TITLE) \
+                        and not rows[-1].endswith(ENDED) and (text[0].islower() and _carries(src, prev, l) or
+                                                              len(text.split()) <= WRAPPED_WORDS and
+                                                              _carries(src, prev, l, inside=True)):
+                    rows[-1] += " " + text                  # drawn just under the line before: it carries on
                 elif rows and not marked and units[-1] == l.unit and (
                         text[0].islower() or not _titled(rows[-1]) and (
                             re.match(r"\d[\d.,–-]*\s+([a-z]|\S+$)", text) or   # "… of about" / "2 litres"
@@ -667,6 +686,7 @@ def exam_sections(src):
                 else:
                     rows.append(text)
                     units.append(l.unit)
+                prev = l
         if label:
             rows.append(label)
             units.append(None)

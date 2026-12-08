@@ -2,7 +2,20 @@
 
 2026-12-08 · decision record 1.3
 
-## Exam: one-column pages in the order drawn (2026-12-08, last)
+## Exam: a line carried on under the one before stays with it (2026-12-08, latest)
+
+- **Asked:** a short word under a shape's label was missing (taken for OCR; it was native text).
+- **Cause:** a shape's label drawn on two lines ("Drip" / "A/C") came as two lines, and "A/C" was dropped as
+  letterless (the check wanted two letters side by side). A sentence wrapped after a short first line ("The timer
+  will" / "then open …") stayed split.
+- **What it does:** a point needs two letters anywhere ("A/C"). `summarize._carries`: a line drawn just under
+  where the line before ends (`_end`, `WRAP_GAP`) carries it on when it starts lowercase and overlaps it, or when it
+  is a word or two set in inside its width (centred in a shape); a table's next cell, starting where the one above
+  does, stays its own point.
+- **Checked** on five development lectures before and after: only joins of split shapes and wrapped sentences
+  changed; a table column stays one point per cell. Full suite (262).
+
+## Exam: one-column pages in the order drawn (2026-12-08)
 
 - **Asked:** descriptions seemed skipped. They were there, under the wrong titles: a PDF stored a page's boxes out of
   order (the last box first), and a page with the same heading as the one before ran on under that page's last
@@ -19,7 +32,7 @@
   titles; three others compared before and after (definitions now in drawn order, no title invented, one header no
   longer taken for a title, one wrong joining undone). Every development file still reads. Full suite (261).
 
-## Exam: box titles above their text, as the page draws them (2026-12-08, latest)
+## Exam: box titles above their text, as the page draws them (2026-12-08)
 
 - **Asked:** a slide of titled boxes came out with each title under its description, some out of order; titles and
   descriptions should read as in the file.

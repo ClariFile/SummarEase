@@ -311,6 +311,20 @@ def test_exam_reads_a_one_column_page_in_the_order_drawn():
                            "## Mulch", "Keeps the soil moist through the long summer"])]
 
 
+def test_exam_keeps_a_line_carried_on_under_the_one_before_as_the_page_draws_it():
+    b = lambda text: Block("paragraph", text, unit=3)
+    blocks = [b("Ways to water:"), b("Drip"), b("A/C"), b("Hose"), b("A/C"),       # labels centred in shapes
+              b("The timer will"), b("then open the valve at dawn"),               # a sentence wrapped short
+              b("Tools"), b("Rake"), b("Spade")]                                   # a table's column: cells
+    places = {3: [("Ways to water:", 60, 100, 400), ("Drip", 80, 200, 160), ("A/C", 110, 217, 130),
+                  ("Hose", 250, 200, 330), ("A/C", 280, 217, 300),
+                  ("The timer will", 60, 260, 200), ("then open the valve at dawn", 70, 277, 300),
+                  ("Tools", 400, 260, 460), ("Rake", 400, 277, 450), ("Spade", 400, 294, 460)]}
+    assert exam_sections(Source(blocks, "slide", True, places=places))[0][1] == [
+        "Ways to water:", "Drip A/C", "Hose A/C", "The timer will then open the valve at dawn",
+        "Tools", "Rake", "Spade"]
+
+
 def test_a_footer_whose_page_number_changes_is_still_a_footer():
     blocks = [Block("paragraph", f"{n}/9 Garden Club", unit=n) for n in range(1, 10)]
     blocks += [Block("paragraph", "Plant 3 rows of beans", unit=2), Block("paragraph", "Plant 4 rows of peas", unit=3)]

@@ -20,7 +20,9 @@
 - **Check an installed copy:** `SummarEase.exe --check REPORT.txt` opens no window and writes one line per check: the
   window builds with its icon, the OCR models are intact, an invented picture and PDF read in worker processes, the
   Tesseract data is found, the AI model is intact and loads. All six passed on the built folder here, with this
-  computer's own Tesseract hidden. The setup itself is not yet built: Inno Setup 6 is not installed here.
+  computer's own Tesseract hidden. The setup was then built (`SummarEase-Setup.exe`, 2 MB, plus `SummarEase-Setup-1.bin`,
+  2.2 GB; about 7 minutes to build, 3 to install), installed silently into a scratch folder, passed all six checks there
+  (its own Tesseract data, the C++ runtime bundled) and was uninstalled without a trace.
 
 ## Exam: a line carried on under the one before stays with it (2026-12-08)
 

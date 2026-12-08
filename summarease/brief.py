@@ -114,7 +114,9 @@ def whole_sentences(text):
 # shown, once, in order, close to the document's words.
 EXAM_ASK = ("Rewrite each point as a short exam note in simple words. Keep the point's own wording where you can: "
             "only cut filler, shorten, and swap a hard word for a simpler one. Keep every term, name, number and "
-            "'not' exactly. Do not abbreviate. Add nothing that is not in the point.\n"           # invented examples: no document's words
+            "'not' exactly, and every technical term exactly as the point writes it. Use everyday words "
+            "(use, not utilize; help, not assist), never short forms such as info or apps. Leave a blank (___) "
+            "blank: never fill it in. Add nothing that is not in the point.\n"   # invented examples: no document's words
             "Example point: Scalability: the fundamental ability of a system to handle a growing amount of work by "
             "adding resources.\n"
             "Note: Scalability: the basic ability of a system to handle more work by adding resources.\n"
@@ -132,6 +134,7 @@ MUST = frozenset("not no nor never without cannot can could may might will would
                  "only none".split())    # meaning words: a shortened point that drops one of its own is refused
 COVER = 0.5             # a note keeps this share of its point's meaningful words (word stems: "drains" is "drain")
 NEW = 0.4               # and at most this share of its own meaningful words are new (one, in a short note)
+SHORT_FORMS = frozenset("info app apps approx govt dept tech stats".split())   # never in a note unless in its point
 
 
 def _content(text):
@@ -152,11 +155,12 @@ def _stems(text):
 
 
 def _names(point):
-    """Words that must come through as written: numbers, acronyms ("NPK") and capitalised words inside a sentence."""
+    """Words that must come through as written: numbers, acronyms ("NPK"), a blank to fill in ("___") and capitalised
+    words inside a sentence."""
     out = set()
     for m in re.finditer(r"\w+", point):
         w, before = m.group(), point[:m.start()].rstrip()
-        if any(c.isdigit() for c in w) or (len(w) > 1 and w.isupper()) or \
+        if any(c.isdigit() for c in w) or (len(w) > 1 and w.isupper()) or set(w) == {"_"} or \
                 (w[0].isupper() and before and before[-1] not in ".!?:;"):
             out.add(w.casefold())
     return out
@@ -168,7 +172,7 @@ def _keeps(note, point):
     meaningful words (one, in a short note) are not the point's."""
     words, said = set(re.findall(r"\w+", note.casefold())), set(re.findall(r"\w+", point.casefold()))
     must = {w for w in said if w in MUST} | _names(point)
-    added = {w for w in words - said if w in MUST or any(c.isdigit() for c in w)}
+    added = {w for w in words - said if w in MUST or w in SHORT_FORMS or any(c.isdigit() for c in w)}
     have, mine = _stems(point), _stems(note)
     return bool(have) and len(note.split()) <= len(point.split()) and not added and must <= words \
         and note.casefold().startswith(_label(point)) and len(have & mine) >= COVER * len(have) \
@@ -178,7 +182,8 @@ def _keeps(note, point):
 def settle(points, lines):
     """What is shown for a chunk of points, in their order: for each point, the note the model wrote for it (in order
     when it wrote one per point, else each line goes to the point it shares most words with), if it keeps the point
-    (_keeps); otherwise the point, word for word. Every point is shown once."""
+    (_keeps): of the lines it wrote for a point (it sometimes writes the point back first) and their joining, the
+    shortest that keeps it; otherwise the point, word for word. Every point is shown once."""
     if len(lines) == len(points):
         mine = {i: [line] for i, line in enumerate(lines)}
     else:
@@ -187,12 +192,15 @@ def settle(points, lines):
             best = max(range(len(points)), key=lambda i: (len(source[i] & _stems(line)), -i))
             if source[best] & _stems(line):
                 mine[best].append(line)
+    def ended(note, point):                         # the point's full stop, if the note left it off; a colon only
+        note = note if point.endswith(":") else note.rstrip(":").rstrip()          # if the point is a label
+        return note + point[-1] if point[-1] in ".!?" and note[-1:].isalnum() else note
+
     out = []
     for i, point in enumerate(points):
-        note = " ".join(mine.get(i, []))
-        if note and point[-1] in ".!?" and note[-1].isalnum():
-            note += point[-1]                       # the point's full stop, if the note left it off
-        out.append(note if note and _keeps(note, point) else point)
+        tries = mine.get(i, []) + ([" ".join(mine[i])] if len(mine.get(i, [])) > 1 else [])
+        fit = [n for n in (ended(t, point) for t in tries) if n and _keeps(n, point)]
+        out.append(min(fit, key=len) if fit else point)
     return out
 
 
@@ -241,11 +249,12 @@ def _write_exam(conn, og, model, tok, rid, sections, interrupted):
                 gen.generate_next_token()
                 n += 1
                 written += stream.decode(gen.get_next_tokens()[0])
-                if n > limit and written.endswith("\n"):         # past the length, where a line has ended
-                    break
+                if written.endswith("\n") and (n > limit or       # past the length, where a line has ended, or a
+                                               sum(1 for l in written.split("\n") if l.strip()) > len(points)):
+                    break                                        # line per point and one spare: it rambles after
                 if interrupted(("prepare", "write", "exam", "cancel", "stop")):
                     return False
-            lines = [re.sub(r"^(note|copy)\s*:\s*", "", l.strip().lstrip("-*• ").strip(), flags=re.I)
+            lines = [re.sub(r"^(note|copy)\s*\d*\s*:\s*", "", l.strip().lstrip("-*• ").strip(), flags=re.I)
                      for l in written.split("\n")]                  # "Note:" as in the examples is not the note's
             if not gen.is_done() and not written.endswith("\n"):
                 lines = lines[:-1]                               # a line cut by the limit is not used half

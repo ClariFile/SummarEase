@@ -5,7 +5,7 @@ from html import escape
 
 from . import tokens as tk
 from .readable import DETAILS, LIST_MARK
-from .summarize import LEVEL_NAMES
+from .summarize import LABEL_WORDS, LEVEL_NAMES
 
 NOTE = "Every line is taken word for word from the document; the reference after it says where."
 BRIEF_LINES = "#brief-lines"     # the link that shows or hides the lines an AI brief was written from
@@ -130,6 +130,11 @@ def source_paragraphs(blocks):
     return out
 
 
+def exam_label(line):
+    """An Exam line that labels the points under it ("Mulching:")."""
+    return line.endswith(":") and len(line.split()) <= LABEL_WORDS
+
+
 def to_html(summary, t, details=False, brief_open=False, brief_status="", brief_style=None, copied=False):
     """The summary pane: each line with a link to where it comes from ("#l<line id>": that line in the Source pane).
     With an AI brief (or one being written: brief_status says so until its first words), the brief comes first, then
@@ -154,13 +159,24 @@ def to_html(summary, t, details=False, brief_open=False, brief_status="", brief_
                    f'{"AI EXAM NOTES" if exam else "AI BRIEF"}</span>'
                    f'{" &nbsp;·&nbsp; " + switch if switch and not exam else ""}</td>'
                    f'<td align="right">{copy}</td></tr></table>')
-        inner = [caption] + [  # "# " starts a section heading of Exam notes; each of their other lines is a point
-            f'<p style="margin-top:{tk.RELATED}px; margin-bottom:{tk.TIGHT}px; font-weight:{tk.WEIGHT_STRONG};">'
-            f'{escape(p[2:])}</p>' if p.startswith("# ") else
-            f'<table cellspacing="0" cellpadding="0" style="margin-top:0; margin-bottom:{tk.TIGHT + 2}px;"><tr>'
-            f'<td width="{tk.GROUP}">•</td><td>{escape(p)}</td></tr></table>' if exam else
-            f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px;">{escape(p)}</p>'
-            for p in summary.brief_text.split("\n") if p.strip()]
+        inner, under = [caption], False
+        for p in summary.brief_text.split("\n"):
+            if not p.strip():
+                continue
+            if not exam:
+                inner.append(f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px;">{escape(p)}</p>')
+            elif p.startswith("# "):                # Exam notes: "# " starts a section heading
+                inner.append(f'<p style="margin-top:{tk.GROUP}px; margin-bottom:{tk.TIGHT}px; '
+                             f'font-size:{tk.TEXT_HEADING}px; font-weight:{tk.WEIGHT_STRONG};">{escape(p[2:])}</p>')
+                under = False
+            elif exam_label(p):                     # a label ("Mulching:"): its points follow, set in under it
+                inner.append(f'<p style="margin-top:{tk.TIGHT}px; margin-bottom:{tk.TIGHT}px; '
+                             f'font-weight:{tk.WEIGHT_STRONG};">{escape(p)}</p>')
+                under = True
+            else:                                   # a point
+                inner.append(f'<table cellspacing="0" cellpadding="0" style="margin-top:0; '
+                             f'margin-bottom:{tk.TIGHT + 2}px; margin-left:{tk.GROUP if under else 0}px;"><tr>'
+                             f'<td width="{tk.GROUP}">•</td><td>{escape(p)}</td></tr></table>')
         if brief_status:
             inner.append(f'<p style="margin-top:0; margin-bottom:{tk.RELATED}px; {small}"><i>{escape(brief_status)}</i></p>')
         n = len(summary.brief_lines)

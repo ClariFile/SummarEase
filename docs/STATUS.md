@@ -2,6 +2,29 @@
 
 2026-12-08 · decision record 1.3
 
+## Exam: points split and joined as drawn, labels with their points, muted levels crossed out (2026-12-08, later)
+
+- **Asked:** muted levels didn't look muted; a slide's "(5) … :" label came after its own points (so it looked
+  unfinished); bullets run into one line, and lines a bullet wrapped onto, were shown as they were stored; the
+  wording needed more work.
+- **What it does:** `Segmented` draws a muted choice struck through, with a "not allowed" cursor over it.
+  `summarize.exam_sections` splits a line where a list mark (➢ ▪ ✓ …) or a numbered list ("1) … 2) …") starts
+  another point, joins a lowercase line onto the unended point before it when that looks like a wrap (it has 5 or
+  more words, ends on a word such as "a" or "of", or the line is 1 or 2 words), moves a label last on its page above
+  that page's points, writes "tasks :" as "tasks:", drops "Figure: …" captions, and drops a repeat only under the
+  same heading (an item under two headings stays under both). The Exam box shows a label ("Mulching:") as a
+  bold line with its points set in under it; while notes come in, each new line is drawn whole (before, it was typed
+  into the line above, so lines lost their bullet and headings showed "# "). `brief`: a blank ("___") must stay
+  blank, short forms (info, apps …) are refused, the note is the shortest of what the model wrote for a point that
+  passes the check (it sometimes writes the point back first), a note never ends in ":" unless its point does, and
+  generation stops one line after a line per point (it rambled on with invented lines). The prompt asks for every
+  technical term as written and everyday words, with no example terms it could copy.
+- **Measured** on two of the owner's development lectures (whole documents; not a claim beyond them), offline on
+  the owner's CPU: 104 points, 36 sent, 11 rewritten, 552 to 521 words, 265 s; 63 points, 42 sent, 14 rewritten, 969
+  to 899 words, 194 s. Before the fix the model filled in a quiz blank; now refused. Notes can still trade a word for
+  a less plain one ("unsolicited") or blur a phrase slightly; the check keeps terms, names, numbers and "not".
+- **Checked:** full suite (259), offscreen render of the crossed-out levels and labelled Exam notes, privacy audit.
+
 ## Exam: near-exact notes, Detailed only; a gap under the summary controls (2026-12-08, owner's choices)
 
 - **Asked:** Exam gave the document's exact lines; the owner wants near-exact notes: shorter, simpler words

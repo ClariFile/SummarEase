@@ -392,6 +392,7 @@ class Segmented(QWidget):
         for i, (rect, (text, _)) in enumerate(zip(self._rects(), self.items)):
             chosen = i == self.index
             font.setWeight(QFont.Weight(tk.WEIGHT_STRONG) if chosen else QFont.Normal)
+            font.setStrikeOut(i in self.muted)          # muted: crossed out, so it reads as not open, not as idle
             p.setFont(font)
             p.setPen(QColor(t["disabled"] if not self.isEnabled() or i in self.muted else
                             t["text"] if chosen or i == self.hover else t["secondary"]))
@@ -412,6 +413,7 @@ class Segmented(QWidget):
 
     def mouseMoveEvent(self, e):
         i = self._at(e.position())
+        self.setCursor(Qt.ForbiddenCursor if i in self.muted else Qt.PointingHandCursor)
         i = -1 if i in self.muted else i
         if i != self.hover:
             self.hover = i
@@ -1564,6 +1566,12 @@ class MainWindow(QMainWindow):
         self.reveal_carry -= n
         text = s.brief_text[self.brief_shown:self.brief_shown + n]
         self.brief_shown += n
+        if self.brief_written == "exam" and "\n" in text:
+            # an Exam line is a bullet or a heading: a new one is drawn whole, never typed into the line before it
+            end = s.brief_text.find("\n", self.brief_shown)
+            self.brief_shown = len(s.brief_text) if end < 0 else end
+            self.render_summary(keep_scroll=True)
+            return
         if self.brief_cursor is None or self.brief_status() != self.shown_status:
             self.render_summary(keep_scroll=True)
             return

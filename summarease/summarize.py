@@ -446,11 +446,17 @@ def summarize(src, level, method=None):
     return build(src, level, method or method_for(src))
 
 
-CAPTION = re.compile(r"(figure|fig\.?)\s*\d", re.I)     # "Figure 1.19 …": a picture's caption, not a point
+CAPTION = re.compile(r"(figure|fig\.?)\s*(\d|:)", re.I)   # "Figure 1.19 …", "Figure: …": a caption, not a point
 CAPTION_WORDS = 12
 SYMBOL = re.compile(r"^[•◦▪▫‣∙·○●■□➢➤►▶✓✔–—*¢-]+\s*")   # a list mark: the point is what follows
 MARKS = {"ocr": "[OCR] ", "note": "[Speaker notes] "}
-WRAPPED_WORDS = 2       # a lone lowercase line this short, after a line that hasn't ended, is its continuation
+INLINE = re.compile("\\s*(?=[•◦▪▫‣●■□➢➤►▶✓✔\ue000-\uf8ff])")   # a list mark inside a line starts another point
+NUMBERED = re.compile(r"\s+(?=\(?\d{1,2}\)\s)")           # "1) … 2) …": a numbered list run into one line
+ENDED = (".", ":", ";", "!", "?")
+LABEL_WORDS = 8         # a line ending in ":" this short is a label for the points under it
+WRAPPED_WORDS = 2       # a lowercase line this short, after a line that hasn't ended, is its continuation
+WRAPPING_WORDS = 5      # and so is any lowercase line after an unended line this long, or one ending in a word that
+CONTINUES = frozenset("a an the of to and or in on for with by from as at that which is are be".split())  # can't end
 
 
 def exam_sections(src):
@@ -465,11 +471,13 @@ def exam_sections(src):
     for s in sections_of(src):
         native = any(l.kind != "ocr" for l in s.lines)
 
-        def clean(l):
-            """The line without its list mark and a page number run into its end; "" if it is not a point."""
-            text = SYMBOL.sub("", l.text)
+        def clean(l, text=None):
+            """The line (or a piece of it) without its list mark and a page number run into its end, with no space
+            before a colon or comma ("tasks :" is "tasks:"); "" if it is not a point."""
+            text = SYMBOL.sub("", l.text if text is None else text).strip()
             if src.unit in ("page", "slide"):
                 text = re.sub(rf"\s+{l.unit}$", "", text)
+            text = re.sub(r"\s+([:;,!?])", r"\1", text)
             if _repeated(src, l.text) or not re.search(r"[A-Za-z]{2}", text) or (l.kind == "ocr" and native) \
                     or (CAPTION.match(text) and len(text.split()) <= CAPTION_WORDS):
                 return ""
@@ -477,28 +485,54 @@ def exam_sections(src):
                 text = re.sub(r"^([\w-]+) (?=\1\b)", r"\1: ", text, flags=re.I)
             return MARKS.get(l.kind, "") + text
 
+        def pieces(l):
+            """The points in one line: a list mark inside it ("… access ➢OS establishes …") or a numbered list run
+            into it ("1) … 2) …") starts another. Each with whether it began a point of its own."""
+            parts = [p for p in INLINE.split(l.text) if p.strip()]
+            if len(re.findall(r"(?:^|\s)\(?\d{1,2}\)\s", l.text)) >= 2:
+                parts = [q for p in parts for q in NUMBERED.split(p) if q.strip()]
+            return [(p, i > 0 or bool(SYMBOL.match(p))) for i, p in enumerate(parts)]
+
         head = s.heading
         if head is None:                                    # a slide whose title the reader found among its lines
             head = next((l for l in s.lines if l.kind == "heading" and clean(l)), None)
-        rows, label = [], None
+        rows, units, label = [], [], None
         for l in s.lines:
-            text = clean(l)
-            if l is head or not text:
+            if l is head:
                 continue
-            if l.kind == "heading":
-                if label:
-                    rows.append(label)
-                label = text
-            elif label:
-                rows.append(label + (" " if label.endswith((":", "-", "–")) else ": ") + text)
-                label = None
-            elif rows and text[0].islower() and len(text.split()) <= WRAPPED_WORDS and text == l.text \
-                    and not rows[-1].endswith((".", ":", ";", "!", "?")):
-                rows[-1] += " " + text                      # a word or two wrapped onto a line of their own
-            else:
-                rows.append(text)
+            for piece, marked in pieces(l) if l.kind != "heading" else [(l.text, True)]:
+                text = clean(l, piece)
+                if not text:
+                    continue
+                if l.kind == "heading":
+                    if label:
+                        rows.append(label)
+                        units.append(l.unit)
+                    label = text
+                elif label:
+                    rows.append(label + (" " if label.endswith((":", "-", "–")) else ": ") + text)
+                    units.append(l.unit)
+                    label = None
+                elif rows and not marked and text[0].islower() and units[-1] == l.unit \
+                        and not rows[-1].endswith(ENDED) and (len(text.split()) <= WRAPPED_WORDS or
+                                                              len(rows[-1].split()) >= WRAPPING_WORDS or
+                                                              rows[-1].split()[-1].casefold() in CONTINUES):
+                    rows[-1] += " " + text                  # a point wrapped onto the next line: one point
+                else:
+                    rows.append(text)
+                    units.append(l.unit)
         if label:
             rows.append(label)
+            units.append(None)
+        # A label last on its page ("(5) Processing tasks:"), after points of that page and before the next page's:
+        # the document drew it above them, its text came last. ponytail: a page ending with a label whose points
+        # are on the next page also moves up; worth a position check if that shows.
+        for u in dict.fromkeys(units):
+            at = [i for i, v in enumerate(units) if v == u]
+            last = at[-1]
+            if u is not None and len(at) > 1 and rows[last].endswith(":") \
+                    and len(rows[last].split()) <= LABEL_WORDS and not rows[at[-2]].endswith(":"):
+                rows.insert(at[0], rows.pop(last))
         title = head.text if head else \
             s.label if rows and last_head else None      # never under another section's heading: its own place
         if title and title.casefold() != last_head:
@@ -506,9 +540,9 @@ def exam_sections(src):
             last_head = title.casefold()
         elif rows and not out:
             out.append((None, []))
-        for text in rows:
-            if text.casefold() not in seen:
-                seen.add(text.casefold())
+        for text in rows:                               # a repeat within a heading's points is dropped; the same
+            if (last_head, text.casefold()) not in seen:   # item under another heading is its own point
+                seen.add((last_head, text.casefold()))
                 out[-1][1].append(text)
     return out
 

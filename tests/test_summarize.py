@@ -259,8 +259,23 @@ def test_exam_points_are_every_point_word_for_word_with_its_label():
                                      "Warmth: the soil warms earlier in spring",
                                      "Access: less bending is needed to weed",
                                      "Yield: crops can be planted closer together"]),
-        ("Slide 3", ["Soil mix", "equal parts compost and topsoil", "mixed well a week before planting",
+        ("Slide 3", ["Soil mix", "equal parts compost and topsoil mixed well a week before planting",
                      "Loam: Loam holds water well."])]    # header, number, caption, OCR: out; a table's term set off
+
+
+def test_exam_points_are_split_where_run_together_whole_where_wrapped_and_a_late_label_goes_first():
+    b = lambda kind, text, unit: Block(kind, text, unit=unit)
+    blocks = [b("heading", "Soil care", 4), b("paragraph", "➢Mulching:", 4),
+              b("paragraph", "▪Keeps the soil moist through the long summer ➢Weeding:", 4),
+              b("paragraph", "▪Removes plants that compete with the crop for", 4), b("paragraph", "water and light", 4),
+              b("paragraph", "(5) Bed tasks :", 4),                     # drawn above its points, its text came last
+              b("heading", "Tools", 5), b("paragraph", "➢Spade ➢Fork ➢Hoe", 5), b("paragraph", "1) Dig 2) Rake", 5),
+              b("heading", "Spares", 6), b("paragraph", "➢Spade", 6)]
+    assert exam_sections(Source(blocks, "slide", True)) == [
+        ("Soil care", ["(5) Bed tasks:", "Mulching:", "Keeps the soil moist through the long summer", "Weeding:",
+                       "Removes plants that compete with the crop for water and light"]),
+        ("Tools", ["Spade", "Fork", "Hoe", "1) Dig", "2) Rake"]),
+        ("Spares", ["Spade"])]                     # the same item under another heading is its own point
 
 
 def test_a_footer_whose_page_number_changes_is_still_a_footer():

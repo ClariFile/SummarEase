@@ -183,6 +183,13 @@ def test_an_exam_note_is_near_exact_simpler_and_kept_only_if_it_keeps_the_point(
                  "Clay can not drain well in the NPK beds."]:                    # a "can" added
         assert brief.settle([clay], [note]) == [clay]
     assert brief.settle([clay], ["Clay does not drain well in NPK beds."]) == ["Clay does not drain well in NPK beds."]
+    quiz = "(1) Two kinds of soil: clay soil and _____ soil."
+    assert brief.settle([quiz], ["(1) Two kinds of soil: clay soil and sandy soil."]) == [quiz]   # never filled in
+    bed = "Raised beds should be filled with a rich mixture of compost and topsoil."
+    assert brief.settle([bed], ["Raised beds should be filled with a rich mix of compost and topsoil.",
+                                "Raised beds should be filled with rich compost and topsoil."]) == [
+        "Raised beds should be filled with rich compost and topsoil."]      # the point written back, then its note
+    assert brief.settle([bed], ["Raised beds should be filled with rich compost and topsoil info."]) == [bed]   # a short form
     assert brief.settle([point, clay], ["Clay does not drain well in NPK beds."]) == [
         point, "Clay does not drain well in NPK beds."]
     # every point once, in order: one the model left out comes back word for word
@@ -313,6 +320,11 @@ def test_the_brief_box_offers_copy_and_the_two_styles():
     assert f'href="{present.COPY_BRIEF}"' in casual and "Casual" in casual and "Written by AI" in casual
     exam = present.to_html(s, t, brief_style="exam", copied=True)
     assert "AI EXAM NOTES" in exam and "rewritten by AI as shorter notes" in exam and "Copied" in exam
+    s.brief_text = "# Soil\nBeds:\nLoam holds water.\n# Tools\nA spade digs."
+    exam = present.to_html(s, t, brief_style="exam")
+    assert "# " not in exam and ">Soil</p>" in exam and ">Beds:</p>" in exam      # headings and a label: no bullet
+    assert "<td>Loam holds water.</td>" in exam and "<td>A spade digs.</td>" in exam  # points: bullets
+    assert exam.count(f"margin-left:{tk.GROUP}px") == 1                          # only a label's points are set in
     writing = present.to_html(s, t, brief_status="Writing…", brief_style="casual")
     assert present.COPY_BRIEF not in writing                            # nothing half-written is copied
 

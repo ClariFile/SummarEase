@@ -278,6 +278,20 @@ def test_exam_points_are_split_where_run_together_whole_where_wrapped_and_a_late
         ("Spares", ["Spade"])]                     # the same item under another heading is its own point
 
 
+def test_exam_puts_a_box_title_above_its_text_as_the_page_draws_it():
+    b = lambda kind, text, unit: Block(kind, text, unit=unit)
+    blocks = [b("heading", "Soil facts", 5), b("paragraph", "The rate at which water drains away, in litres per hour.", 5),
+              b("paragraph", "A loose soil that holds water well.", 5), b("paragraph", "Drainage", 5),
+              b("paragraph", "Loam", 5), b("paragraph", "(LM)", 5)]            # stored: texts first, titles last
+    places = {5: [("Soil facts", 300, 60, 500), ("Drainage", 70, 170, 245),   # drawn: each title above its text
+                  ("The rate at which water drains away, in litres per hour.", 130, 210, 660),
+                  ("Loam", 60, 300, 300), ("(LM)", 150, 325, 210), ("A loose soil that holds water well.", 130, 340, 660)]}
+    assert exam_sections(Source(blocks, "slide", True, places=places)) == [
+        ("Soil facts", ["## Drainage", "The rate at which water drains away, in litres per hour.",
+                        "## Loam (LM)", "A loose soil that holds water well."])]
+    assert exam_sections(Source(blocks, "slide", True))[0][1][0].startswith("The rate")   # no layout: as stored
+
+
 def test_a_footer_whose_page_number_changes_is_still_a_footer():
     blocks = [Block("paragraph", f"{n}/9 Garden Club", unit=n) for n in range(1, 10)]
     blocks += [Block("paragraph", "Plant 3 rows of beans", unit=2), Block("paragraph", "Plant 4 rows of peas", unit=3)]

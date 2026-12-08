@@ -2012,7 +2012,8 @@ class MainWindow(QMainWindow):
         style = self.brief_written or self.brief_style
         head = (present.COPIED_EXAM if style == "exam" else present.COPIED_HEAD).format(
             style=present.STYLE_NAMES[style], level=LEVEL_NAMES[s.level])
-        text = "\n".join(p[2:] if p.startswith("# ") else p for p in s.brief_text.split("\n"))   # headings plain
+        text = "\n".join(p.lstrip("#").lstrip() if p.startswith(("# ", "## ")) else p
+                         for p in s.brief_text.split("\n"))     # headings and titles plain
         QGuiApplication.clipboard().setText(f"{head}\n\n{text}")
         self.brief_copied = True
         self.render_summary(keep_scroll=True)

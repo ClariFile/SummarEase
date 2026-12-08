@@ -228,8 +228,8 @@ def _write_exam(conn, og, model, tok, rid, sections, interrupted):
             say(f"# {heading}")
         for k in range(0, len(section), EXAM_LINES):
             chunk = section[k:k + EXAM_LINES]
-            points = [p for p in chunk if len(p.split()) > EXAM_SHORT]   # a title or a term: nothing to shorten,
-            if not points:                                               # and the model would add to it
+            points = [p for p in chunk if len(p.split()) > EXAM_SHORT and not p.startswith("## ")]
+            if not points:                       # a title or a term: nothing to shorten, and the model would add to it
                 for point in chunk:
                     say(point)
                 continue

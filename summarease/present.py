@@ -5,7 +5,7 @@ from html import escape
 
 from . import tokens as tk
 from .readable import DETAILS, LIST_MARK
-from .summarize import LABEL_WORDS, LEVEL_NAMES
+from .summarize import LABEL_WORDS, LEVEL_NAMES, TITLE
 
 NOTE = "Every line is taken word for word from the document; the reference after it says where."
 BRIEF_LINES = "#brief-lines"     # the link that shows or hides the lines an AI brief was written from
@@ -131,8 +131,8 @@ def source_paragraphs(blocks):
 
 
 def exam_label(line):
-    """An Exam line that labels the points under it ("Mulching:")."""
-    return line.endswith(":") and len(line.split()) <= LABEL_WORDS
+    """An Exam line that labels the points under it: a box's title ("## Mulching") or a label ("Mulching:")."""
+    return line.startswith(TITLE) or line.endswith(":") and len(line.split()) <= LABEL_WORDS
 
 
 def to_html(summary, t, details=False, brief_open=False, brief_status="", brief_style=None, copied=False):
@@ -171,7 +171,7 @@ def to_html(summary, t, details=False, brief_open=False, brief_status="", brief_
                 under = False
             elif exam_label(p):                     # a label ("Mulching:"): its points follow, set in under it
                 inner.append(f'<p style="margin-top:{tk.TIGHT}px; margin-bottom:{tk.TIGHT}px; '
-                             f'font-weight:{tk.WEIGHT_STRONG};">{escape(p)}</p>')
+                             f'font-weight:{tk.WEIGHT_STRONG};">{escape(p.removeprefix(TITLE))}</p>')
                 under = True
             else:                                   # a point
                 inner.append(f'<table cellspacing="0" cellpadding="0" style="margin-top:0; '

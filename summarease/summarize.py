@@ -75,6 +75,7 @@ class Source:
     template: frozenset = frozenset()   # the reader's template lines, digits as # ("Page # of #")
     hidden: frozenset = frozenset()     # hidden slides: like speaker notes, shown only at Comprehensive
     numbered: frozenset = frozenset()   # lines on half the units once numbers are set aside (_bare)
+    places: dict = field(default_factory=dict)   # unit: [(text, left, top, right)], its lines as drawn (_places)
 
 
 @dataclass
@@ -117,7 +118,26 @@ def source_from_record(record, blocks):
     slides = record.format == "pptx" or (record.format == "pdf" and _slide_pdf(record))
     hidden = frozenset(u.index for u in record.units if u.kind == "hidden slide")
     return Source(blocks, record.unit, slides, frozenset(repeated), frozenset(template), hidden,
-                  _numbered(blocks, len(record.units)))
+                  _numbered(blocks, len(record.units)), _places(record))
+
+
+MARK_CHARS = "•◦▪▫‣●■□➢➤►▶✓✔\ue000-\uf8ff"   # list marks; the last are symbol fonts' private glyphs
+
+
+def _plain(text):
+    return " ".join(re.sub(f"[{MARK_CHARS}]", " ", text).split())
+
+
+def _places(record):
+    """Where each line is drawn on its page (the reader's layout, when it has one): the order the page shows,
+    which a PDF's stored text order can differ from (a box's title stored after its text)."""
+    out = {}
+    for u in record.units:
+        layout = getattr(u, "layout", None) or {}
+        out[u.index] = [(_plain(l["text"]), l["bbox"][0], l["bbox"][1], l["bbox"][2])
+                        for b in layout.get("blocks") or [] for l in b.get("lines") or []
+                        if l.get("bbox") and _plain(l.get("text") or "")]
+    return {k: v for k, v in out.items() if v}
 
 
 def _bare(text):
@@ -450,13 +470,65 @@ CAPTION = re.compile(r"(figure|fig\.?)\s*(\d|:)", re.I)   # "Figure 1.19 …", "
 CAPTION_WORDS = 12
 SYMBOL = re.compile(r"^[•◦▪▫‣∙·○●■□➢➤►▶✓✔–—*¢-]+\s*")   # a list mark: the point is what follows
 MARKS = {"ocr": "[OCR] ", "note": "[Speaker notes] "}
-INLINE = re.compile("\\s*(?=[•◦▪▫‣●■□➢➤►▶✓✔\ue000-\uf8ff])")   # a list mark inside a line starts another point
+INLINE = re.compile(f"\\s*(?=[{MARK_CHARS}])")   # a list mark inside a line starts another point
 NUMBERED = re.compile(r"\s+(?=\(?\d{1,2}\)\s)")           # "1) … 2) …": a numbered list run into one line
 ENDED = (".", ":", ";", "!", "?")
 LABEL_WORDS = 8         # a line ending in ":" this short is a label for the points under it
 WRAPPED_WORDS = 2       # a lowercase line this short, after a line that hasn't ended, is its continuation
 WRAPPING_WORDS = 5      # and so is any lowercase line after an unended line this long, or one ending in a word that
 CONTINUES = frozenset("a an the of to and or in on for with by from as at that which is are be".split())  # can't end
+TITLE = "## "           # an Exam line that titles the points under it, as a box's title on the page
+
+
+TITLE_WORDS = 5        # a box's title is this short ("Drainage", "Beds over old lawns")
+ABBREVIATION = re.compile(r"\([^()\s]{1,12}\)")   # "(PAN)" drawn under its title: part of it
+
+
+def _titled(text):
+    """Whether a line reads as a title: short, starting with a capital, not a sentence."""
+    return len(text.split()) <= TITLE_WORDS and bool(re.match(r"(\(?\d{1,2}\)\s*)?[A-Z]", text)) \
+        and not text.endswith((".", ";", "!", "?"))
+
+
+def _place(src, l):
+    """Where a line is drawn on its page, (left, top, right), or None: the drawn line it starts with. A box's title
+    with the same words as the page's heading is the lower one. ponytail: first match otherwise; count repeats if
+    two boxes on a page ever share a title."""
+    key, drawn = _plain(l.text), src.places.get(l.unit, ())
+    for test in (lambda k: k == key, lambda k: key.startswith(k + " "), lambda k: k.startswith(key[:40])):
+        hits = sorted((top, x0, x1) for k, x0, top, x1 in drawn if test(k))
+        if hits:
+            top, x0, x1 = hits[0] if l.kind == "heading" else hits[-1]
+            return x0, top, x1
+    return None
+
+
+def _drawn(src, lines):
+    """The lines in the order the page draws them where its stored text differs: a box's title stored after its
+    text ("The rate at which …", then "Drainage") goes just above the nearest line drawn below it that it
+    spans and starts near the left of (a label off to one side, as in a diagram, is not a title); an abbreviation drawn under a title ("(PAN)") goes just after it. Only these move. Returns the lines and
+    the ids of the titles moved and of the abbreviations that join the line before them."""
+    lines, moved, tails = list(lines), set(), set()
+    spans = lambda p, q: q[0] < p[2] and p[0] < q[2]
+    for t in [l for l in lines if l.kind != "heading" and _titled(_plain(l.text)) and not INLINE.search(l.text)]:
+        p, i = _place(src, t), lines.index(t)
+        if p is None or ABBREVIATION.fullmatch(_plain(t.text)):
+            continue
+        below = [(q[1], j) for j, l in enumerate(lines[:i]) if l.unit == t.unit and (q := _place(src, l))
+                 and q[1] > p[1] and spans(p, q) and p[0] <= q[0] + (q[2] - q[0]) / 4   # starts where its text does
+                 and not _repeated(src, l.text) and re.search(r"[A-Za-z]{2}", l.text)]   # text: not a footer
+        if below:
+            lines.insert(min(below)[1], lines.pop(i))
+            moved.add(t.id)
+    for a in [l for l in lines if ABBREVIATION.fullmatch(_plain(l.text))]:
+        p = _place(src, a)
+        above = [(q[1], l) for l in lines if l is not a and l.unit == a.unit and l.id in moved
+                 and (q := _place(src, l)) and q[1] < p[1] and spans(p, q)] if p else []
+        if above:
+            lines.remove(a)
+            lines.insert(lines.index(max(above, key=lambda x: x[0])[1]) + 1, a)
+            tails.add(a.id)
+    return lines, moved, tails
 
 
 def exam_sections(src):
@@ -491,20 +563,29 @@ def exam_sections(src):
             parts = [p for p in INLINE.split(l.text) if p.strip()]
             if len(re.findall(r"(?:^|\s)\(?\d{1,2}\)\s", l.text)) >= 2:
                 parts = [q for p in parts for q in NUMBERED.split(p) if q.strip()]
-            return [(p, i > 0 or bool(SYMBOL.match(p))) for i, p in enumerate(parts)]
+            out = [(p, i > 0 or bool(SYMBOL.match(p) or re.match(r"\s*\(?\d{1,2}\)\s", p)), False)
+                   for i, p in enumerate(parts)]                # a list mark or a number: a point of its own
+            if len(out) > 1 and not out[0][1] and _titled(out[0][0].strip()):
+                out[0] = (out[0][0], False, True)           # "Framed beds ➢Boards …": a title, then its points
+            return out
 
         head = s.heading
         if head is None:                                    # a slide whose title the reader found among its lines
             head = next((l for l in s.lines if l.kind == "heading" and clean(l)), None)
+        lines, moved, tails = _drawn(src, s.lines)
         rows, units, label = [], [], None
-        for l in s.lines:
+        for l in lines:
             if l is head:
                 continue
-            for piece, marked in pieces(l) if l.kind != "heading" else [(l.text, True)]:
+            for piece, marked, titled in pieces(l) if l.kind != "heading" else [(l.text, True, False)]:
                 text = clean(l, piece)
                 if not text:
                     continue
-                if l.kind == "heading":
+                if (titled or l.id in moved) and not text.endswith(":"):
+                    text = TITLE + text
+                if l.id in tails and rows:
+                    rows[-1] += " " + text                  # "Loam (LM)"
+                elif l.kind == "heading":
                     if label:
                         rows.append(label)
                         units.append(l.unit)
@@ -513,11 +594,16 @@ def exam_sections(src):
                     rows.append(label + (" " if label.endswith((":", "-", "–")) else ": ") + text)
                     units.append(l.unit)
                     label = None
-                elif rows and not marked and text[0].islower() and units[-1] == l.unit \
-                        and not rows[-1].endswith(ENDED) and (len(text.split()) <= WRAPPED_WORDS or
+                elif rows and not marked and units[-1] == l.unit and (
+                        text[0].islower() or re.match(r"\d[\d.,–-]*\s", text) or   # "… of about" / "2 litres"
+                        len(text.split()) <= WRAPPED_WORDS and re.search(r"\d\S*$", rows[-1])) \
+                        and not rows[-1].startswith(TITLE) and (
+                            not rows[-1].endswith(ENDED) and (len(text.split()) <= WRAPPED_WORDS or
                                                               len(rows[-1].split()) >= WRAPPING_WORDS or
-                                                              rows[-1].split()[-1].casefold() in CONTINUES):
-                    rows[-1] += " " + text                  # a point wrapped onto the next line: one point
+                                                              rows[-1].split()[-1].casefold() in CONTINUES)
+                            or rows[-1].endswith(":") and len(rows[-1].split()) > LABEL_WORDS):
+                    rows[-1] += " " + text                  # a point wrapped onto the next line (a sentence runs
+                    #                                         on past its colon: "… two categories: guided …")
                 else:
                     rows.append(text)
                     units.append(l.unit)

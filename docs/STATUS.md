@@ -2,6 +2,23 @@
 
 2026-12-08 · decision record 1.3
 
+## Exam: box titles above their text, as the page draws them (2026-12-08, latest)
+
+- **Asked:** a slide of titled boxes came out with each title under its description, some out of order; titles and
+  descriptions should read as in the file.
+- **Cause:** a PDF can store a box's title after its text. The reader's layout knows where each line is drawn.
+- **What it does:** `Source.places` keeps each page's drawn lines and positions (`summarize._places`). In Exam,
+  `_drawn` moves a short title (5 words or fewer, a capital, not a sentence) up to just above the nearest line drawn
+  below it that it spans and starts near the left of (not a header or footer); a diagram's label off to one side
+  doesn't move. An abbreviation drawn under a title ("(LM)") joins it. A title and its points on one line
+  ("Title ➢point") split the same way. Titles are Exam lines marked "## ": never sent to the AI, shown bold with their
+  text set in under them, copied without the mark. A box title with a page heading's words takes the lower position.
+  A sentence running on past its colon joins its wrapped line; "… of about" + "2 litres" joins too. Without a layout
+  (Word, PowerPoint, pasted text) the stored order is kept.
+- **Checked** on the owner's development lecture from the screenshot (every titled box in order) and two others
+  (no titles invented); all development files still read (one fails with a KeyError before and after this change:
+  not looked into). Full suite (260), offscreen render, privacy audit.
+
 ## Exam: points split and joined as drawn, labels with their points, muted levels crossed out (2026-12-08, later)
 
 - **Asked:** muted levels didn't look muted; a slide's "(5) … :" label came after its own points (so it looked

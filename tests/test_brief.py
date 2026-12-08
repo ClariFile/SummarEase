@@ -320,11 +320,11 @@ def test_the_brief_box_offers_copy_and_the_two_styles():
     assert f'href="{present.COPY_BRIEF}"' in casual and "Casual" in casual and "Written by AI" in casual
     exam = present.to_html(s, t, brief_style="exam", copied=True)
     assert "AI EXAM NOTES" in exam and "rewritten by AI as shorter notes" in exam and "Copied" in exam
-    s.brief_text = "# Soil\nBeds:\nLoam holds water.\n# Tools\nA spade digs."
+    s.brief_text = "# Soil\nBeds:\nLoam holds water.\n## Tools\nA spade digs."
     exam = present.to_html(s, t, brief_style="exam")
     assert "# " not in exam and ">Soil</p>" in exam and ">Beds:</p>" in exam      # headings and a label: no bullet
     assert "<td>Loam holds water.</td>" in exam and "<td>A spade digs.</td>" in exam  # points: bullets
-    assert exam.count(f"margin-left:{tk.GROUP}px") == 1                          # only a label's points are set in
+    assert ">Tools</p>" in exam and exam.count(f"margin-left:{tk.GROUP}px") == 2   # a title, a label: points set in
     writing = present.to_html(s, t, brief_status="Writing…", brief_style="casual")
     assert present.COPY_BRIEF not in writing                            # nothing half-written is copied
 

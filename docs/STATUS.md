@@ -2,7 +2,27 @@
 
 2026-12-08 · decision record 1.3
 
-## Exam: a line carried on under the one before stays with it (2026-12-08, latest)
+## Taskbar icon; an installer for another computer (2026-12-08, latest)
+
+- **Asked:** the taskbar showed Python's icon; an installer with only what the app needs, to try it on another laptop.
+- **Icon:** `app.main` sets the process's Windows app id (`APP_ID`, "ClariFile.SummarEase") before Qt starts and the
+  icon on the whole application, so the taskbar shows and groups SummarEase as itself, not as python.exe. The
+  installer's shortcuts carry the same id.
+- **Installer** (owner's choices: PyInstaller and Inno Setup, the AI model included): `installer\build.cmd` builds
+  `dist\SummarEase` with PyInstaller (`installer\summarease.spec`, entry `installer\launch.py`), then
+  `dist\installer\SummarEase-Setup.exe` with Inno Setup 6 (`installer\summarease.iss`): per user, no administrator,
+  Start-menu and optional desktop shortcut with the SummarEase icon, an uninstaller. It ships the package and its
+  imports, the icon, `models/` (picture OCR and the AI model, still hash-checked at load) and Tesseract's English data
+  for scanned PDFs (found by `reader/ocr.bundled_tessdata`); not tests, tools, docs, `data/` or RapidOCR's own models
+  (given ours by path, so it never downloads). About 3.1 GB, 2.7 GB of it models; past 2 GB the setup comes in parts
+  (`.exe` plus `.bin`): copy the whole `dist\installer` folder. New dev-only dependency: `pyinstaller==6.22.3`
+  (owner approved, 2026-12-08); nothing new in the app.
+- **Check an installed copy:** `SummarEase.exe --check REPORT.txt` opens no window and writes one line per check: the
+  window builds with its icon, the OCR models are intact, an invented picture and PDF read in worker processes, the
+  Tesseract data is found, the AI model is intact and loads. All six passed on the built folder here, with this
+  computer's own Tesseract hidden. The setup itself is not yet built: Inno Setup 6 is not installed here.
+
+## Exam: a line carried on under the one before stays with it (2026-12-08)
 
 - **Asked:** a short word under a shape's label was missing (taken for OCR; it was native text).
 - **Cause:** a shape's label drawn on two lines ("Drip" / "A/C") came as two lines, and "A/C" was dropped as

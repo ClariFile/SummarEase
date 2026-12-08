@@ -45,6 +45,7 @@ from .summarize import (
 from .worker import Job, call, read, read_image
 
 ICON = Path(__file__).resolve().parent.parent / "assets" / "icons" / "summarease" / "summarease.ico"
+APP_ID = "ClariFile.SummarEase"   # Windows' app id: the taskbar groups and icons the window by it
 POLL_MS = 100
 REVEAL_MS = 16          # a frame: the AI brief's words appear frame by frame, not as the model's bursts
 REVEAL_LAG = 0.35       # seconds: the words shown follow the words written this closely, easing toward them
@@ -2555,8 +2556,11 @@ class MainWindow(QMainWindow):
 def main():
     multiprocessing.freeze_support()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if os.name == "nt":     # the taskbar shows SummarEase's own icon, not python.exe's, and groups its windows apart
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     app = QApplication(sys.argv)
     app.setApplicationName("SummarEase")
+    app.setWindowIcon(QIcon(str(ICON)))
     app.setStyle("Fusion")
     if not animations_enabled():    # Reduce motion: no animated menus, combo boxes or tooltips
         for effect in (Qt.UI_AnimateMenu, Qt.UI_FadeMenu, Qt.UI_AnimateCombo, Qt.UI_AnimateTooltip,

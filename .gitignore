@@ -10,3 +10,7 @@ test-output/
 
 # Picture-OCR models, fetched at setup (python -m tools.fetch_ocr_models)
 models/
+
+# Installer build output (installer/build.cmd)
+build/
+dist/

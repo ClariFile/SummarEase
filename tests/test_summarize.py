@@ -292,6 +292,25 @@ def test_exam_puts_a_box_title_above_its_text_as_the_page_draws_it():
     assert exam_sections(Source(blocks, "slide", True))[0][1][0].startswith("The rate")   # no layout: as stored
 
 
+def test_exam_reads_a_one_column_page_in_the_order_drawn():
+    b = lambda kind, text, unit: Block(kind, text, unit=unit)
+    blocks = [b("heading", "Beds (Contd.)", 7), b("paragraph", "Framed beds ➢Boards hold the soil in place.", 7),
+              b("heading", "Beds (Contd.)", 8), b("paragraph", "➢Raised beds lift the soil above the path.", 8),
+              b("paragraph", "Mulch ➢Keeps the soil moist through the long summer", 8),   # stored before the next,
+              b("paragraph", "Some soils are: Loam ➢A loose soil that holds water well and drains.", 8)]   # drawn after
+    head = ("Beds (Contd.)", 230, 63, 600)
+    places = {7: [head, ("Framed beds", 60, 150, 200), ("Boards hold the soil in place.", 60, 176, 600)],
+              8: [head, ("Raised beds lift the soil above the path.", 60, 150, 650), ("Some soils are:", 60, 280, 300),
+                  ("Loam", 60, 306, 150), ("A loose soil that holds water well and drains.", 60, 330, 650),
+                  ("Mulch", 60, 410, 150), ("Keeps the soil moist through the long summer", 60, 436, 650)]}
+    assert exam_sections(Source(blocks, "slide", True, places=places)) == [
+        ("Beds (Contd.)", ["## Framed beds", "Boards hold the soil in place."]),
+        ("Beds (Contd.)", ["Raised beds lift the soil above the path.",   # the next page's first point: not the
+                           "Some soils are:", "## Loam",                  # last title's, so its heading again
+                           "A loose soil that holds water well and drains.",
+                           "## Mulch", "Keeps the soil moist through the long summer"])]
+
+
 def test_a_footer_whose_page_number_changes_is_still_a_footer():
     blocks = [Block("paragraph", f"{n}/9 Garden Club", unit=n) for n in range(1, 10)]
     blocks += [Block("paragraph", "Plant 3 rows of beans", unit=2), Block("paragraph", "Plant 4 rows of peas", unit=3)]

@@ -490,6 +490,23 @@ def _titled(text):
         and not text.endswith((".", ";", "!", "?"))
 
 
+SIDE = 8                # lines whose tops are this close, one beside the other: the page has columns
+WRAP_GAP = 32           # a line this close under another, set in from it, carries it on (slide units: 540 high).
+#                         ponytail: a fixed gap, not the font's line height; use the line's own size if it misfires
+
+
+def _text_line(src, l):
+    return l.kind != "ocr" and not _repeated(src, l.text) and re.search(r"[A-Za-z]{2}", l.text)
+
+
+def _one_column(src, unit):
+    """Whether a page's text is drawn in one column: no two of its lines side by side (header and footer aside)."""
+    drawn = [(top, x0, x1) for k, x0, top, x1 in src.places.get(unit, ())
+             if re.search(r"[A-Za-z]{2}", k) and not _repeated(src, k)]
+    return not any(abs(a[0] - b[0]) < SIDE and (a[2] <= b[1] or b[2] <= a[1])
+                   for i, a in enumerate(drawn) for b in drawn[i + 1:])
+
+
 def _place(src, l):
     """Where a line is drawn on its page, (left, top, right), or None: the drawn line it starts with. A box's title
     with the same words as the page's heading is the lower one. ponytail: first match otherwise; count repeats if
@@ -503,20 +520,51 @@ def _place(src, l):
     return None
 
 
+def _last_top(src, l, top):
+    """The top of the last drawn line of a line that runs over several (the drawn line it ends with), else top."""
+    key = _plain(l.text)
+    ends = [t for k, _, t, _ in src.places.get(l.unit, ()) if t >= top and key.endswith(k)]
+    return min(ends) if ends else top
+
+
 def _drawn(src, lines):
-    """The lines in the order the page draws them where its stored text differs: a box's title stored after its
-    text ("The rate at which …", then "Drainage") goes just above the nearest line drawn below it that it
-    spans and starts near the left of (a label off to one side, as in a diagram, is not a title); an abbreviation drawn under a title ("(PAN)") goes just after it. Only these move. Returns the lines and
-    the ids of the titles moved and of the abbreviations that join the line before them."""
-    lines, moved, tails = list(lines), set(), set()
+    """The lines in the order the page draws them, where its stored text differs (a PDF can store a box's title
+    after its text, or boxes out of order). A page in one column: every line in the order drawn, and a short title
+    drawn just above the text it heads (spanning it, starting near its left) is marked. A page in columns: only a
+    title stored after its text moves, up to just above the nearest line drawn below it that it heads (a label off
+    to one side, as in a diagram, is not a title). An abbreviation drawn under a title ("(LM)") goes just after it.
+    Returns the lines, the ids of the titles, the ids of the abbreviations that join the line before them, and the
+    pages put in drawn order."""
     spans = lambda p, q: q[0] < p[2] and p[0] < q[2]
-    for t in [l for l in lines if l.kind != "heading" and _titled(_plain(l.text)) and not INLINE.search(l.text)]:
+    heads = lambda p, q: q[1] > p[1] and spans(p, q) and p[0] <= q[0] + (q[2] - q[0]) / 4
+    titled = lambda l: l.kind != "heading" and _titled(_plain(l.text)) and not INLINE.search(l.text) \
+        and not ABBREVIATION.fullmatch(_plain(l.text))
+    described = lambda l: l.kind != "heading" and len(_plain(l.text).split()) > TITLE_WORDS \
+        and not _plain(l.text)[:1].islower()            # a title's text: longer than a title, not a carried-on line
+    out, moved, tails, ordered, i = [], set(), set(), set(), 0
+    while i < len(lines):                               # each page's run of lines
+        unit, j = lines[i].unit, i
+        while j < len(lines) and lines[j].unit == unit:
+            j += 1
+        run, i = lines[i:j], j
+        where = {l.id: _place(src, l) for l in run}
+        if src.places.get(unit) and _one_column(src, unit) and all(where[l.id] for l in run if _text_line(src, l)):
+            run = sorted(run, key=lambda l: where[l.id][1] if where[l.id] else math.inf)
+            body = [l for l in run if _text_line(src, l) and not ABBREVIATION.fullmatch(_plain(l.text))]
+            before = {b.id: (where[a.id][0], _last_top(src, a, where[a.id][1])) for a, b in zip(body, body[1:])}
+            wraps = lambda l: (p := before.get(l.id)) and 0 < where[l.id][1] - p[1] < WRAP_GAP \
+                and where[l.id][0] > p[0] + SIDE        # just under the line before ends, set in: it carries on
+            moved |= {a.id for a, b in zip(body, body[1:]) if titled(a) and not wraps(a) and described(b)
+                      and heads(where[a.id], where[b.id])}
+            ordered.add(unit)
+        out += run
+    lines = out
+    for t in [l for l in lines if l.unit not in ordered and titled(l)]:
         p, i = _place(src, t), lines.index(t)
-        if p is None or ABBREVIATION.fullmatch(_plain(t.text)):
+        if p is None:
             continue
         below = [(q[1], j) for j, l in enumerate(lines[:i]) if l.unit == t.unit and (q := _place(src, l))
-                 and q[1] > p[1] and spans(p, q) and p[0] <= q[0] + (q[2] - q[0]) / 4   # starts where its text does
-                 and not _repeated(src, l.text) and re.search(r"[A-Za-z]{2}", l.text)]   # text: not a footer
+                 and heads(p, q) and _text_line(src, l)]
         if below:
             lines.insert(min(below)[1], lines.pop(i))
             moved.add(t.id)
@@ -528,7 +576,12 @@ def _drawn(src, lines):
             lines.remove(a)
             lines.insert(lines.index(max(above, key=lambda x: x[0])[1]) + 1, a)
             tails.add(a.id)
-    return lines, moved, tails
+    return lines, moved, tails, ordered
+
+
+def _leads(row):
+    """An Exam row that heads the points after it: a box's title or a label."""
+    return row.startswith(TITLE) or row.endswith(":") and len(row.split()) <= LABEL_WORDS
 
 
 def exam_sections(src):
@@ -563,16 +616,22 @@ def exam_sections(src):
             parts = [p for p in INLINE.split(l.text) if p.strip()]
             if len(re.findall(r"(?:^|\s)\(?\d{1,2}\)\s", l.text)) >= 2:
                 parts = [q for p in parts for q in NUMBERED.split(p) if q.strip()]
+            m = re.match(r"(.+?:)\s+(\S.*)", parts[0]) if parts else None
+            split = bool(m) and _plain(m.group(1)) in {k for k, *_ in src.places.get(l.unit, ())}
+            if split:                                   # "Some kinds are: Loam ➢…": the page breaks it at the colon
+                parts[0:1] = [m.group(1), m.group(2)]
             out = [(p, i > 0 or bool(SYMBOL.match(p) or re.match(r"\s*\(?\d{1,2}\)\s", p)), False)
                    for i, p in enumerate(parts)]                # a list mark or a number: a point of its own
             if len(out) > 1 and not out[0][1] and _titled(out[0][0].strip()):
                 out[0] = (out[0][0], False, True)           # "Framed beds ➢Boards …": a title, then its points
+            if split and len(out) > 2 and _titled(out[1][0].strip()):
+                out[1] = (out[1][0], True, True)            # "… are: Loam ➢…": a label, a title, its points
             return out
 
         head = s.heading
         if head is None:                                    # a slide whose title the reader found among its lines
             head = next((l for l in s.lines if l.kind == "heading" and clean(l)), None)
-        lines, moved, tails = _drawn(src, s.lines)
+        lines, moved, tails, ordered = _drawn(src, s.lines)
         rows, units, label = [], [], None
         for l in lines:
             if l is head:
@@ -595,8 +654,9 @@ def exam_sections(src):
                     units.append(l.unit)
                     label = None
                 elif rows and not marked and units[-1] == l.unit and (
-                        text[0].islower() or re.match(r"\d[\d.,–-]*\s", text) or   # "… of about" / "2 litres"
-                        len(text.split()) <= WRAPPED_WORDS and re.search(r"\d\S*$", rows[-1])) \
+                        text[0].islower() or not _titled(rows[-1]) and (
+                            re.match(r"\d[\d.,–-]*\s+([a-z]|\S+$)", text) or   # "… of about" / "2 litres"
+                            len(text.split()) <= WRAPPED_WORDS and re.search(r"\d\S*$", rows[-1]))) \
                         and not rows[-1].startswith(TITLE) and (
                             not rows[-1].endswith(ENDED) and (len(text.split()) <= WRAPPED_WORDS or
                                                               len(rows[-1].split()) >= WRAPPING_WORDS or
@@ -616,7 +676,7 @@ def exam_sections(src):
         for u in dict.fromkeys(units):
             at = [i for i, v in enumerate(units) if v == u]
             last = at[-1]
-            if u is not None and len(at) > 1 and rows[last].endswith(":") \
+            if u is not None and u not in ordered and len(at) > 1 and rows[last].endswith(":") \
                     and len(rows[last].split()) <= LABEL_WORDS and not rows[at[-2]].endswith(":"):
                 rows.insert(at[0], rows.pop(last))
         title = head.text if head else \
@@ -624,6 +684,8 @@ def exam_sections(src):
         if title and title.casefold() != last_head:
             out.append((title, []))
             last_head = title.casefold()
+        elif title and rows and out and not _leads(rows[0]) and any(_leads(r) for r in out[-1][1]):
+            out.append((title, []))     # the same heading on the next page: its first point isn't the last title's
         elif rows and not out:
             out.append((None, []))
         for text in rows:                               # a repeat within a heading's points is dropped; the same

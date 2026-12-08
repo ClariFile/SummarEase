@@ -2,6 +2,23 @@
 
 2026-12-08 · decision record 1.3
 
+## Exam: one-column pages in the order drawn (2026-12-08, last)
+
+- **Asked:** descriptions seemed skipped. They were there, under the wrong titles: a PDF stored a page's boxes out of
+  order (the last box first), and a page with the same heading as the one before ran on under that page's last
+  title.
+- **What it does:** `summarize._drawn`: a page whose text is in one column (no two lines side by side, header and
+  footer aside: `_one_column`) is read in the order its lines are drawn; a short line there is a box's title when the
+  line drawn under it is a description (longer than a title, not carried on in lowercase) that it spans and starts
+  near the left of, and it isn't itself a line carried on from the one above (just under where that one ends, set
+  in: `_last_top`, `WRAP_GAP`). Pages in columns keep the title-only move. A line the page breaks after a colon
+  ("Some kinds are:" / "Loam ➢…") splits into its label and its title. A page whose heading repeats the last one's
+  gets the heading again when its first point is not a title or label, so it isn't read as the last title's. A line
+  starting with a number carries on the one above only as "30 feet using …" or "2 litres", never after a title.
+- **Checked** on the owner's development lectures: the screenshot lecture's boxes all in drawn order with their
+  titles; three others compared before and after (definitions now in drawn order, no title invented, one header no
+  longer taken for a title, one wrong joining undone). Every development file still reads. Full suite (261).
+
 ## Exam: box titles above their text, as the page draws them (2026-12-08, latest)
 
 - **Asked:** a slide of titled boxes came out with each title under its description, some out of order; titles and

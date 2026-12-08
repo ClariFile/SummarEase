@@ -14,3 +14,14 @@ models/
 # Installer build output (installer/build.cmd)
 build/
 dist/
+
+# AI tooling and agent working files: local only, never committed
+CLAUDE.md
+AGENTS.md
+.claude/
+skills-lock.json
+PROJECT.md
+docs/STATUS.md
+DECISIONS.md
+FOUND-LATER.md
+*_Agent_Prompt.md

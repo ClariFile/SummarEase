@@ -1037,8 +1037,10 @@ SOURCE = {
     "hidden": "the chart's stored copy; some workbook cells are hidden",
 }
 WITHHELD = {"conflicting", "malformed", "unavailable"}
-INTRO = ("Charts read from the slides' own chart data, never from pictures: every number is as stored in the file. "
-         "Takeaways and exam notes are worked out by fixed rules, not by AI, and say which values they use.")
+INTRO = ("Charts read from the slides' own chart data, never from pictures. Exact values: each table shows the "
+         "numbers as stored in the file. Derived observations: takeaways and exam notes are worked out from those "
+         "values by fixed rules, not by AI, with any rounding said. Unavailable: a value that is missing or withheld "
+         "is said, never guessed. Nothing here is an estimate.")
 SCOPE = ("Only native bar, column and line charts in PowerPoint files are analysed for now. Pictures of charts, "
          "diagrams and charts in PDF, Word and ODT files are not.")
 LINK = "#fig-"

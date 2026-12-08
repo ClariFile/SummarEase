@@ -1,6 +1,6 @@
 # Decision Record — SummarEase
 
-Version 1.3 · 2026-12-07
+Version 1.4 · 2026-12-08
 
 **Status:** authoritative. Only the owner can change it. Every change goes in the changelog at the end.
 Confirmed entries come from ClassiFile's decision record (A11) and the owner's decisions. Proposals are kept apart
@@ -145,11 +145,51 @@ on when a model is installed, and the summary is shown as its lines only when it
   the source at every level but for one small embellishment, offline, at tens of seconds per summary on the owner's
   CPU. That is not an accuracy claim (C3, C12), and the meaning rubric (P4) is still to confirm its quality.
 
+**C17 Figure understanding** (confirmed in 1.4): evidence-grounded figure understanding is a project capability.
+- Its first prototype reads native, editable PPTX charts: clustered bar and column charts and ordinary line charts,
+  with one category axis and a single linear value axis. Any other chart is found, named as not analysed and given
+  no numbers.
+- Charts are found through the presentation's slide order, each slide's shapes and their chart relationships; each
+  occurrence keeps its own slide and object reference.
+- Values come from the chart's own data, or its stored copy checked against its embedded workbook's stored cells.
+  Formulas are never run and outside links never opened. A missing point stays missing, never zero.
+
+**C18 Visual Explanations view** (confirmed in 1.4): a separate view, run only on request (never part of opening a
+file), showing for each figure a Takeaway, an Exam note, its source reference (slide and figure, with a way to show
+it in the Original view) and the evidence behind them (its values as stored and what it can't say).
+- Native structure and fixed, deterministic rules come first: takeaways and exam notes are worked out by rules with
+  exact decimal arithmetic, not by a model, and each claim names the values it rests on.
+- Exact values (as stored), derived observations (worked out from them, with any rounding said), estimates and
+  unavailable information are told apart. The prototype makes no estimates. Missing or withheld values are said,
+  never guessed; no cause is inferred. When any series of a chart is conflicting or malformed, the whole chart gives
+  no takeaway (owner, 2026-12-07).
+- Unsupported, conflicting and unanalysed figures are shown and named, never dropped.
+
+**C19 What figure understanding leaves unchanged** (confirmed in 1.4):
+- The extractive summaries (C12, C13), OCR behaviour (C12, C15), the AI brief's inputs (C16), and Copy and Export
+  (C6, C14) are unchanged; no figure result enters them.
+- ClassiFile's copied reader (`reader-v7`, P5) is unchanged; figures are read by SummarEase's own code and evaluated
+  on their own.
+- No new dependencies, AI models, persistent figure storage or external services. Results last only while their
+  document is open, in a bounded worker with fixed limits; logs hold counts, times and fixed reasons only (rule 8).
+
+**C20 Evidence-based evaluation** (confirmed in 1.4, was P4, carried over from ClassiFile's record, B6): page
+references do not prove that a summary or an explanation keeps the meaning; kept meaning and qualifications must be
+checked.
+- Quality is claimed only from recorded evidence: fixtures whose ground truth is worked out independently of the
+  code, acceptance gates frozen before the first run and never relaxed silently, and counts with their denominators,
+  including wrong answers and abstentions. A gate that was not measured stays pending, never passed. Nothing is
+  claimed as accuracy beyond what was measured (C3).
+- The figure prototype's locked suite and frozen gates are in `tools/figure_eval.py`; its fixtures, resource limits,
+  gates and results are documented in the project's evaluation plan.
+
 ## Proposals (not confirmed)
 
-- **P4 Evaluation** (carried over from ClassiFile's record, B6): page references do not prove that a summary keeps
-  the meaning. Kept meaning and qualifications must be checked. The plan is in `EVALUATION.md`.
 - **P5 The reader:** see `READER.md` (option (a) was taken in M0; the copy is ClassiFile's tag `reader-v7`, first `reader-v6`).
+- **P7 Further visual understanding** (deferred by the owner in 1.4; not confirmed): broader visual understanding
+  (pictures of charts, PDF vector charts, charts in DOCX or ODT, diagrams, maps, SmartArt), specialist chart or
+  layout models, multimodal AI, and putting figure results into the existing summaries, the AI brief, Copy or
+  Export. Each needs the owner's separate approval.
 
 ## Changelog
 
@@ -207,3 +247,14 @@ on when a model is installed, and the summary is shown as its lines only when it
 - **1.3 (2026-12-07):** P5 corrected: the copied reader is ClassiFile's tag `reader-v7` (since 2026-10-26), not
   `reader-v6`, as `READER.md` and `summarease/reader/SOURCE.md` already said. No rule changed. Written by the agent at
   the owner's explicit request; authorized by the owner.
+- **1.4 (2026-12-08):** Owner-authorized decisions on figure understanding: C17, the capability, with a first
+  prototype for native PPTX clustered bar, column and ordinary line charts on a single linear value axis; C18, a
+  separate, on-demand Visual Explanations view (Takeaway, Exam note, source references, supporting evidence), native
+  structure and deterministic rules first, telling exact values, derived observations, estimates and unavailable
+  information apart; C19, the extractive summaries, OCR, the AI brief's inputs, Copy, Export and the copied reader
+  unchanged, with no new dependencies, models, stored figures or services; C20, P4 confirmed as the evidence-based
+  evaluation policy. Broader visual understanding, specialist models, multimodal AI and integration with the
+  summaries or exports kept as proposal P7. P5 unchanged; no other entry changed. The prototype was built and
+  evaluated on 2026-12-07, before this entry (all 16 frozen gates passed; re-run on 2026-12-08 with the same result);
+  the view's introduction now names the four kinds of information. Written by the agent at the owner's explicit
+  request; authorized by the owner.

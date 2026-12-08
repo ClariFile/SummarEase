@@ -204,6 +204,8 @@ def test_the_card_shows_status_takeaways_values_and_limits_in_both_themes(tmp_pa
         assert "Slide 1 · Figure 1 — Plant growth" in html and "Takeaway:" in html and "Exam note:" in html
         assert "Show&nbsp;on&nbsp;slide&nbsp;1" in html and "Pie chart · Not analysed" in html
         assert "Week 3" in html and figures.SCOPE in html
+        # record C18: exact values, derived observations, estimates and unavailable information told apart
+        assert all(w in html for w in ("Exact values:", "Derived observations:", "Unavailable:", "Nothing here is an estimate"))
 
 
 def _over_the_cap():

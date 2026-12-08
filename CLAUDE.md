@@ -25,11 +25,11 @@ The record above is authoritative.
 7. **Report results honestly.** Never present scores as probabilities; never claim accuracy from a few samples.
 8. **No document text in logs**, error messages, tracked files or commit messages.
 9. **Pasted text is not stored** unless the user chooses to store it.
-10. **Never write ClassiFile's data.** Integration goes only through INTEGRATION.md, after ClassiFile v1.
+10. **Never write ClassiFile's data.** Integration goes only through PROJECT.md's Integration plan, after ClassiFile v1.
 
 ## Working style
 
-- Work one milestone at a time, from MILESTONES.md. Stop at each stop point and report. Never start the next
+- Work one milestone at a time, from PROJECT.md (Milestones). Stop at each stop point and report. Never start the next
   milestone without the owner's go-ahead.
 - Ask before adding any dependency, and before deleting any file the owner put in the project.
 - When a task is done, delete the screenshots the owner pasted into the project for it (they show real document

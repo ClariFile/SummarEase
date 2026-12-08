@@ -2,7 +2,16 @@
 
 2026-12-08 · decision record 1.3
 
-## Taskbar icon; an installer for another computer (2026-12-08, latest)
+## Project files combined (2026-12-08, latest)
+
+- **Asked:** fewer markdown files: delete the finished ones, combine what is still open into one.
+- `PROJECT.md` now holds what was open in `START_HERE.md`, `DOS_AND_DONTS.md`, `MILESTONES.md`, `EVALUATION.md`,
+  `INTEGRATION.md`, `READER.md` and `docs/FROM_CLASSIFILE*.md` (commands, open work, the M2–M4 acceptance, the
+  evaluation plan and rubric, the reader's sync rule and limits, the M4 draft, standing guidance); they were removed
+  (still in git history). Older sections below name them as they were. `DECISION_RECORD.md` still points to
+  `EVALUATION.md`, `MILESTONES.md` and `READER.md`: a record update (1.4) is proposed, not written.
+
+## Taskbar icon; an installer for another computer (2026-12-08)
 
 - **Asked:** the taskbar showed Python's icon; an installer with only what the app needs, to try it on another laptop.
 - **Icon:** `app.main` sets the process's Windows app id (`APP_ID`, "ClariFile.SummarEase") before Qt starts and the

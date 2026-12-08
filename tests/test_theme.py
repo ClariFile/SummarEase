@@ -1,6 +1,6 @@
 """The two themes: every pair of colours the interface puts together is readable (WCAG contrast ratios). Text at
 least 4.5:1; control borders and the focus outline at least 3:1. Dividers are decorative and not held to 3:1.
-And the look (record C11, DOS_AND_DONTS.md): violet only on the primary button, focus, the current tab's bar,
+And the look (record C11, PROJECT.md: The look): violet only on the primary button, focus, the current tab's bar,
 selection and links, as teal in ClassiFile."""
 import re
 
@@ -74,7 +74,7 @@ def test_the_themes_are_complete_violet_is_the_accent_and_large_surfaces_are_gre
 
 # The suite's shared values, copied from ClassiFile's classifile/app/tokens.py at 1.0.0-rc.7 (commit 454e720; it
 # has no tag yet: retake this table at ClassiFile's v1 tag). The two apps share greys, amber, red, font, text sizes,
-# spacing and radii; each keeps its own accent (DOS_AND_DONTS.md; docs/FROM_CLASSIFILE.md, section 2).
+# spacing and radii; each keeps its own accent (PROJECT.md: The look).
 SUITE_COLOURS = {
     "light": {"window": "#F6F7F9", "base": "#FFFFFF", "raised": "#FFFFFF", "text": "#111827", "secondary": "#4B5563",
               "disabled": "#6B7280", "divider": "#D9DEE5", "control": "#82868C", "hover": "#EAEEF2",

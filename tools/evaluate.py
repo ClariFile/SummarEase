@@ -1,4 +1,4 @@
-"""The one evaluation command (EVALUATION.md). Runs every method on the development set and prints one report.
+"""The one evaluation command (PROJECT.md, Evaluation). Runs every method on the development set and prints one report.
 
 Usage: python -m tools.evaluate [--set FOLDER ...] [--no-ocr]      (default: data/development)
 
@@ -60,19 +60,19 @@ def collect(folders):
     paths = []
     for folder in folders:
         if protected(folder) or protected(folder.resolve()):
-            return None, "Refused: that is a held-out set (EVALUATION.md)."
+            return None, "Refused: that is a held-out set (PROJECT.md, Evaluation)."
         if not folder.is_dir():
             return None, "Refused: a --set folder does not exist."
         found = []
         for root, dirs, files in os.walk(folder):
             here = Path(root)
             if any(protected(d) or protected((here / d).resolve()) for d in dirs):
-                return None, "Refused: the set contains a held-out set (EVALUATION.md)."
+                return None, "Refused: the set contains a held-out set (PROJECT.md, Evaluation)."
             for name in files:
                 p = here / name
                 if p.suffix.lower() in SUPPORTED:
                     if protected(p.resolve()):
-                        return None, "Refused: the set contains a held-out set (EVALUATION.md)."
+                        return None, "Refused: the set contains a held-out set (PROJECT.md, Evaluation)."
                     found.append(p)
         paths += sorted(found, key=lambda p: p.relative_to(folder).as_posix().casefold())
     return paths, None

@@ -2,7 +2,7 @@
 document, with its page, slide or section. Nothing is reworded, joined or invented. File names are never seen here:
 the input is the readable text only (C7).
 
-Three methods (MILESTONES.md, M2) rank the document's lines; one level builder turns any ranking into the four
+Three methods (PROJECT.md, M2) rank the document's lines; one level builder turns any ranking into the four
 nested levels within their budgets, so every method obeys the same rules:
   baseline   the opening lines of the document, or of each section
   structure  slides: titles and bullets, slides chosen by structure (title, agenda and summary slides)
@@ -458,7 +458,7 @@ def _rounds(groups, rank, room, most):
 def method_for(src):
     """What the app shows: slides by structure (C12); prose by central sentences (ranking), which reads as the
     document's point, not its opening lines. Still extractive, verbatim lines (C13); the baseline (opening lines)
-    stays for comparison on the rubric (MILESTONES.md, M2)."""
+    stays for comparison on the rubric (PROJECT.md, M2)."""
     return "structure" if src.slides else "ranking"
 
 

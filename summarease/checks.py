@@ -1,4 +1,4 @@
-"""The automatic checks (EVALUATION.md), shared by the tests and `python -m tools.evaluate`. Each returns a list of
+"""The automatic checks (PROJECT.md, Evaluation), shared by the tests and `python -m tools.evaluate`. Each returns a list of
 problems; a problem names a level, a line number and a unit, never document text."""
 import re
 

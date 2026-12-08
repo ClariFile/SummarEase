@@ -2,7 +2,7 @@
 
 The photo is read once, read-only, and checked unchanged afterwards (the reader's read_snapshot). In memory it is
 turned upright from its EXIF orientation, its transparent parts made white, and shrunk to MAX_SIDE. The copied
-reader (left as it is, READER.md) turns it into a record, as a one-page PDF made in memory with its own OCR held
+reader (left as it is, PROJECT.md: The reader) turns it into a record, as a one-page PDF made in memory with its own OCR held
 off; picture_ocr.py then reads the text with RapidOCR and fills the unit's OCR fields as the reader would, so the
 text stays marked as OCR and what couldn't be read is said, as for a scanned PDF. Nothing is written anywhere.
 """

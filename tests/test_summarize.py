@@ -1,5 +1,5 @@
 """M2: extractive summaries at the four levels (record C12, C13), by every method. The automatic checks of
-EVALUATION.md on invented documents: traceable lines, budgets kept, levels nested, gaps disclosed, the same output
+PROJECT.md's Evaluation on invented documents: traceable lines, budgets kept, levels nested, gaps disclosed, the same output
 for the same input, and renaming a file changes nothing. Plus what each method promises."""
 import shutil
 
@@ -132,7 +132,7 @@ def test_pasted_text_is_summarized_and_linked_to_its_paragraphs():
     assert s.unit == "paragraph" and s.lines[0].unit == 1
 
 
-# -- audit regressions (docs/FROM_CLASSIFILE.md, H1-H3; owner's answers to Q1 and Q2, 2026-10-20) -------------------
+# -- audit regressions (H1-H3, docs/STATUS.md; owner's answers to Q1 and Q2, 2026-10-20) -------------------
 def many_headings(n=40, heading="Invented heading with seven plain words"):
     return [b for i in range(n) for b in (Block("heading", f"{heading} {i}", unit=i + 1),
                                           Block("lines", "Short factual sentence.", unit=i + 1))]

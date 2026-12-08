@@ -1,6 +1,6 @@
 # Source of this reader
 
-Copied unchanged from ClassiFile's `classifile/reader/` (READER.md, option (a)).
+Copied unchanged from ClassiFile's `classifile/reader/` (option (a); PROJECT.md, The reader).
 
 - Source: ClassiFile tag **`reader-v7`** (commit `bd9214396b62a810e91aff80ad004fcf33fdccfb`), taken on 2026-10-26.
   The tag was pushed on 2026-10-26. The previous copy was `reader-v6`

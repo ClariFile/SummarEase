@@ -1,4 +1,4 @@
-Read CLAUDE.md, DECISION_RECORD.md and DOS_AND_DONTS.md (if present) before any work. They are authoritative.
+Read CLAUDE.md, DECISION_RECORD.md and PROJECT.md before any work. They are authoritative.
 
 # AGENTS.md — SummarEase
 
@@ -19,7 +19,7 @@ DECISION_RECORD.md win. Never edit DECISION_RECORD.md; propose changes to the ow
 - Summaries come from the content, never the file name. OCR stays marked as OCR; disclose what couldn't be read.
 - No network calls at runtime. No LLMs or extra ML libraries unless the record allows them. Pasted text is not
   stored unless the user chooses. Never write ClassiFile's data.
-- One milestone at a time (MILESTONES.md); stop at each stop point and wait for the owner's go-ahead.
+- One milestone at a time (PROJECT.md, Milestones); stop at each stop point and wait for the owner's go-ahead.
 
 ## Commands (Windows, from the repository root)
 

@@ -29,7 +29,8 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractScrollArea, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGraphicsOpacityEffect,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
-    QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QPushButton, QSizePolicy, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionButton,
+    QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from . import brief, export, figures, present
@@ -157,11 +158,15 @@ QLineEdit {{ border: {tk.HAIR}px solid {t['control']}; border-radius: {tk.RADIUS
              selection-background-color: {t['selection']}; selection-color: {t['text']}; }}
 QPushButton:focus, QComboBox:focus, QLineEdit:focus {{ border: {tk.HAIR + 1}px solid {t['accent']}; }}
 QComboBox {{ border: {tk.HAIR}px solid {t['control']}; border-radius: {tk.RADIUS_CONTROL}px; background: {t['base']};
-             padding: {tk.RELATED - tk.HAIR}px {tk.RELATED + tk.TIGHT}px; min-height: {tk.CONTROL_TEXT}px; }}
+             padding: {tk.RELATED - tk.HAIR}px {tk.RELATED + tk.TIGHT}px; min-height: {tk.CONTROL_TEXT}px;
+             combobox-popup: 0; }}
 QComboBox:hover {{ background: {t['hover']}; }}
 QComboBox::drop-down {{ border: none; width: {tk.PAD}px; }}
 QComboBox QAbstractItemView {{ background: {t['raised']}; border: {tk.HAIR}px solid {t['divider']};
-                               selection-background-color: {t['selection']}; selection-color: {t['text']}; }}
+                               selection-background-color: {t['selection']}; selection-color: {t['text']};
+                               outline: none; }}
+QComboBox QAbstractItemView::item {{ min-height: {tk.CONTROL_TEXT + tk.RELATED}px; padding: 0 {tk.RELATED}px; }}
+QComboBox QAbstractItemView::item:selected {{ background: {t['selection']}; color: {t['text']}; }}
 QTextBrowser {{ background: transparent; border: none; selection-background-color: {t['selection']};
                 selection-color: {t['text']}; }}
 QSplitter::handle {{ background: {t['window']}; }}
@@ -195,7 +200,12 @@ def qt_palette(t):
 
 class ChoiceBox(QComboBox):
     """The style sheet's drop-down has no frame of its own (Qt's broke the rounded corner) and so no arrow: the arrow
-    is drawn here, a chevron in the theme's secondary colour, centred in the drop-down's width."""
+    is drawn here, a chevron in the theme's secondary colour, centred in the drop-down's width. The open list uses the
+    plain item delegate: the default one ignores the style sheet, so the current choice was hardly marked."""
+
+    def __init__(self):
+        super().__init__()
+        self.setItemDelegate(QStyledItemDelegate(self))
 
     def paintEvent(self, e):
         super().paintEvent(e)
@@ -204,6 +214,32 @@ class ChoiceBox(QComboBox):
         p.setPen(QPen(self.palette().color(QPalette.PlaceholderText), 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         x, y = self.width() - tk.PAD / 2 - tk.HAIR, self.height() / 2
         p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
+        p.end()
+
+
+class CheckBox(QCheckBox):
+    """Fusion outlines a check box in a darker shade of the window, which can't be seen on the dark theme: the box is
+    drawn here in the theme's own colours, the outline as the other controls', violet with the keyboard focus."""
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        box = QRectF(self.style().subElementRect(QStyle.SE_CheckBoxIndicator, option, self))
+        colors, focus = self.palette(), self.hasFocus()
+        ink = colors.color(QPalette.Active if self.isEnabled() else QPalette.Disabled, QPalette.WindowText)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(box, colors.color(QPalette.Window))
+        width = tk.HAIR + focus
+        p.setPen(QPen(colors.color(QPalette.Link if focus else QPalette.Mid), width))
+        p.setBrush(colors.color(QPalette.Base))
+        p.drawRoundedRect(box.adjusted(width / 2, width / 2, -width / 2, -width / 2), 3, 3)
+        if self.isChecked():
+            x, y, w, h = box.getRect()
+            p.setPen(QPen(ink, 1.75, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawPolyline([QPointF(x + w * .27, y + h * .52), QPointF(x + w * .43, y + h * .69),
+                            QPointF(x + w * .74, y + h * .33)])
         p.end()
 
 
@@ -594,17 +630,17 @@ class SettingsDialog(QDialog):
         self.size.setAlignment(Qt.AlignCenter)
         for button, step in ((self.smaller, -1), (self.larger, 1), (self.reset, 0)):
             button.clicked.connect(lambda _=False, step=step: (win.set_zoom(step), self.refresh()))
-        self.ocr = QCheckBox("Read text in pictures (OCR)")
+        self.ocr = CheckBox("Read text in pictures (OCR)")
         self.ocr.setChecked(win.ocr_on)
         self.ocr.toggled.connect(lambda on: (win.set_ocr(on), self.refresh()))
         self.ocr_note = label("", "hint")
         self.ocr_note.setWordWrap(True)
-        self.brief = QCheckBox("Write summaries as an AI brief")
+        self.brief = CheckBox("Write summaries as an AI brief")
         self.brief.setChecked(win.brief_on)
         self.brief.toggled.connect(lambda on: (win.set_brief(on), self.refresh()))
         self.brief_note = label("", "hint")
         self.brief_note.setWordWrap(True)
-        self.extracted = QCheckBox("Show the extracted text beside the summary")
+        self.extracted = CheckBox("Show the extracted text beside the summary")
         self.extracted.setChecked(win.show_text)
         self.extracted.toggled.connect(win.set_show_text)
         extracted_note = label("The words SummarEase read, to check them against the original.", "hint")
@@ -682,6 +718,23 @@ class SettingsDialog(QDialog):
             "It reads each document once, in the background, and can occasionally rephrase inexactly. Off: the "
             "lines only, and no model in memory." if self.brief.isChecked()
             else "Off: summaries are shown as lines from the document only.")
+        self._fit()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fit()
+
+    def _fit(self):
+        """Every note as tall as its lines at this width, and the dialog with them: left to itself, Qt shares the
+        height out before the lines are wrapped and cuts the longest note off."""
+        self.setMinimumHeight(0)
+        self.layout().activate()
+        for note in self.findChildren(QLabel):
+            if note.wordWrap():
+                note.setMinimumHeight(0)
+                note.setMinimumHeight(note.heightForWidth(note.width()))
+        self.layout().activate()
+        self.resize(max(self.width(), self.minimumWidth()), self.layout().totalMinimumSize().height())
 
 
 def ocr_installed():
@@ -1163,7 +1216,8 @@ class MainWindow(QMainWindow):
             b.setObjectName("quiet")
         header = QHBoxLayout()
         header.setSpacing(tk.RELATED)
-        header.addWidget(label("SummarEase", "brand"))
+        self.brand = label("SummarEase", "brand")
+        header.addWidget(self.brand)
         header.addSpacing(tk.GROUP)
         header.addWidget(self.doc_label, 1)
         header.addSpacing(tk.GROUP)
@@ -1396,6 +1450,7 @@ class MainWindow(QMainWindow):
                  (self.figures_pane, "Figures"))
         for p, _ in panes:
             p.title.setVisible(not narrow)
+        self.brand.setVisible(not narrow)       # the title bar names the app; the buttons need the room
         on = {self.source_pane: self.show_text, self.figures_pane: self.show_figures}
         shown = [(p, name) for p, name in panes if on.get(p, True)]
         current = self.tabs.currentWidget()

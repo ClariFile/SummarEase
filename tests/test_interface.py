@@ -166,3 +166,25 @@ def test_frequent_actions_do_not_fade(window):
     window.level.setCurrentIndex(0)
     wait(lambda: window.sum_job is None)
     assert window.source_view.graphicsEffect() is None and window.summary_view.graphicsEffect() is None
+
+
+def test_the_settings_notes_and_the_narrow_header_are_never_cut_off(window):
+    from PySide6.QtWidgets import QLabel
+
+    from summarease import tokens as tk
+
+    box = SettingsDialog(window)
+    box.setModal(False)
+    box.show()
+    for on in (False, True):
+        box.brief_note.setText("An invented note long enough to wrap. " * (12 if on else 1))
+        box._fit()
+        QApplication.processEvents()
+        assert all(l.height() >= l.heightForWidth(l.width()) for l in box.findChildren(QLabel) if l.wordWrap())
+    box.close()
+    window.resize(*tk.MIN_WINDOW)       # the app's name gives its room to the buttons; the title bar has it
+    QApplication.processEvents()
+    assert window.brand.isHidden()
+    window.resize(tk.NARROW + 1, tk.MIN_WINDOW[1])
+    QApplication.processEvents()
+    assert not window.brand.isHidden()

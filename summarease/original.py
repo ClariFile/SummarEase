@@ -25,7 +25,7 @@ MAX_PAGES = 500       # ponytail: a longer document shows its first 500 pages; p
 OFFICE = {".docx": "Word", ".odt": "Word", ".pptx": "PowerPoint"}
 OFFICE_LIMIT = 150    # seconds for Office to make the pages
 TEMP_PREFIX = "summarease-pages-"
-STALE = 3600          # seconds after which a temporary folder left by a stopped conversion is removed
+STALE = 600           # seconds (well past OFFICE_LIMIT) after which a temporary folder left by a stopped conversion is removed
 PHOTOS = (".jpg", ".jpeg", ".png", ".heic", ".heif")
 
 WORD = r"""$ErrorActionPreference = 'Stop'
@@ -38,6 +38,8 @@ try {
 } finally {
   if ($d) { try { $d.Close([ref]0) } catch {} }
   if ($app.Documents.Count -eq 0) { try { $app.Quit() } catch {} }
+  $app = $null
+  {clean}
 }
 """
 POWERPOINT = r"""$ErrorActionPreference = 'Stop'
@@ -51,8 +53,19 @@ try {
 } finally {
   if ($s) { try { $s.Close() } catch {} }
   if ($app.Presentations.Count -eq 0) { try { $app.Quit() } catch {} }
+  $app = $null
+  {clean}
 }
 """
+CLEAN = r"""if (-not (Get-Process -Id {owner} -ErrorAction SilentlyContinue)) {
+    foreach ($i in 1..40) {
+      Remove-Item -LiteralPath '{tmp}' -Recurse -Force -ErrorAction SilentlyContinue
+      if (-not (Test-Path -LiteralPath '{tmp}')) { break }
+      Start-Sleep -Milliseconds 250
+    }
+  }"""
+# A stopped job (another file opened, the window closed) can't remove its temporary copy, but its script goes on: with
+# the job gone, the script removes the copy itself once Office is done with it.
 # Word: read-only, not in the recent files, macros off, alerts off, a dummy password so a protected file fails rather
 # than waiting on a dialog. PowerPoint: read-only, no window; hidden slides are shown in memory (the temporary copy is
 # never saved) so the pages match the slides. Whatever fails, the document opened here is closed, and Office is
@@ -148,7 +161,7 @@ def _office_pdf(path, sha256):
     app = OFFICE[path.suffix.lower()]
     if not office_installed(app):
         raise Unavailable(f"Word, PowerPoint and ODT files are drawn by Microsoft {app}, which isn't installed")
-    _clear_stale()
+    clear_stale()
     tmp = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX))
     try:
         src = tmp / f"document{path.suffix.lower()}"
@@ -156,7 +169,9 @@ def _office_pdf(path, sha256):
         if sha256 and _sha256(src) != sha256:
             raise Unavailable("the file changed after it was read; open it again")
         out = tmp / "document.pdf"
-        script = (WORD if app == "Word" else POWERPOINT).replace("{src}", _ps(src)).replace("{out}", _ps(out))
+        script = (WORD if app == "Word" else POWERPOINT).replace("{clean}", CLEAN)
+        for name, value in (("{owner}", os.getpid()), ("{tmp}", _ps(tmp)), ("{src}", _ps(src)), ("{out}", _ps(out))):
+            script = script.replace(name, str(value))
         image = "WINWORD.EXE" if app == "Word" else "POWERPNT.EXE"
         before = _pids(image)
         try:
@@ -198,7 +213,9 @@ def _pids(image):
     return {int(m[1]) for m in re.finditer(r'^"[^"]+","(\d+)"', out, re.M)}
 
 
-def _clear_stale():
+def clear_stale():
+    """Remove temporary folders nothing uses any more (a computer that stopped mid-way, say): at start and before a
+    conversion."""
     now = time.time()
     for d in Path(tempfile.gettempdir()).glob(f"{TEMP_PREFIX}*"):
         try:

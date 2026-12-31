@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 
 from . import brief, export, figures, present
 from . import tokens as tk
-from .original import OFFICE, index, locate, render_bytes, render_file
+from .original import OFFICE, clear_stale, index, locate, render_bytes, render_file
 from .readable import DETAILS, from_record, from_text, to_html
 from .photo import SUPPORTED
 from . import picture_ocr
@@ -2622,6 +2622,7 @@ def main():
         for effect in (Qt.UI_AnimateMenu, Qt.UI_FadeMenu, Qt.UI_AnimateCombo, Qt.UI_AnimateTooltip,
                        Qt.UI_FadeTooltip, Qt.UI_AnimateToolBox):
             QApplication.setEffectEnabled(effect, False)
+    clear_stale()
     win = MainWindow()
     win.show()
     return app.exec()

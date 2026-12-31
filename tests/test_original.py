@@ -8,10 +8,13 @@ import tempfile
 import pytest
 from PIL import Image
 
+from office_fixtures import make_pptx
 from summarease import original
 from summarease.export import docx_bytes
 from summarease.original import index, locate, render_bytes, render_file
 from summarease.reader import read_document
+from summarease.worker import Job
+from test_app import wait
 from tools.sample_docs import make_text_pdf
 
 
@@ -80,16 +83,40 @@ def test_a_long_line_running_onto_the_next_page_is_found_by_its_start():
 
 
 @pytest.mark.office
-def test_a_word_file_is_drawn_by_office_from_a_temporary_copy_that_is_removed(tmp_path):
+def test_a_word_file_is_drawn_by_office_from_a_temporary_copy_that_is_removed(tmp_path, tmp_path_factory, monkeypatch):
     if not original.office_installed("Word"):
         pytest.skip("Microsoft Word isn't installed")
     doc = tmp_path / "invented.docx"
     doc.write_bytes(docx_bytes([("title", "Invented field notes"), ("body", "The river rose two metres overnight.")]))
     before, files = sha(doc), set(tmp_path.iterdir())
-    temps = set(original.Path(tempfile.gettempdir()).glob(f"{original.TEMP_PREFIX}*"))
+    temp = tmp_path_factory.mktemp("temp")            # its own: another run's copies are not this test's
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
     sent = drawn(render_file, str(doc), before)
     assert sent[-1] == ("ok", 1), sent[-1]
     words = " ".join(w[4] for w in sent[0][5])
     assert "river" in words and "overnight" in words                                  # Word's own layout, with text
     assert read_document(doc).status == "ok" and sha(doc) == before and set(tmp_path.iterdir()) == files
-    assert set(original.Path(tempfile.gettempdir()).glob(f"{original.TEMP_PREFIX}*")) <= temps   # the copy is gone
+    assert not list(temp.iterdir())                                                   # the copy is gone
+
+
+@pytest.mark.office
+@pytest.mark.parametrize("app", ["Word", "PowerPoint"])
+def test_a_stopped_drawing_leaves_no_copy_of_the_document_behind(app, tmp_path, tmp_path_factory, monkeypatch):
+    """Another file opened, or the window closed, while Office draws: the temporary copy still goes."""
+    if not original.office_installed(app):
+        pytest.skip(f"Microsoft {app} isn't installed")
+    if app == "Word":
+        doc = tmp_path / "invented.docx"
+        doc.write_bytes(docx_bytes([("title", "Invented field notes"), ("body", "The river rose overnight.")]))
+    else:
+        doc = tmp_path / "invented.pptx"
+        make_pptx(doc)
+    temp = tmp_path_factory.mktemp("temp")
+    for name in ("TMP", "TEMP"):
+        monkeypatch.setenv(name, str(temp))                         # the worker's temporary folder
+    before = original._pids("powershell.exe")
+    job = Job(render_file, str(doc), sha(doc))
+    wait(lambda: original._pids("powershell.exe") - before)         # Office's script has started
+    job.cancel()
+    assert list(temp.glob(f"{original.TEMP_PREFIX}*"))              # stopped in the middle, the copy still there
+    wait(lambda: not list(temp.glob(f"{original.TEMP_PREFIX}*")))

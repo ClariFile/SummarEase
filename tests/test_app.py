@@ -270,7 +270,7 @@ def test_the_tab_order_follows_the_screen(window):
 
 
 def test_switching_the_theme_rebuilds_the_look_in_place_and_keeps_the_scroll_position(window):
-    window.resize(1200, 500)
+    window.resize(3 * tokens.CARD_ROOM, 500)
     window.paste_text("\n\n".join(f"Paragraph number {i} of invented text." for i in range(200)))
     QApplication.processEvents()
     bar = window.source_view.verticalScrollBar()

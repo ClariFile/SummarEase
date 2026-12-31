@@ -185,6 +185,6 @@ def test_the_settings_notes_and_the_narrow_header_are_never_cut_off(window):
     window.resize(*tk.MIN_WINDOW)       # the app's name gives its room to the buttons; the title bar has it
     QApplication.processEvents()
     assert window.brand.isHidden()
-    window.resize(tk.NARROW + 1, tk.MIN_WINDOW[1])
+    window.resize(3 * tk.CARD_ROOM, tk.MIN_WINDOW[1])     # the three cards of these tests side by side
     QApplication.processEvents()
     assert not window.brand.isHidden()

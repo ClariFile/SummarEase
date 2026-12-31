@@ -178,7 +178,9 @@ QTabBar::tab:selected {{ color: {t['text']}; border-bottom-color: {t['accent']};
 QTabBar::tab:focus {{ color: {t['text']}; }}
 QScrollBar:vertical {{ background: transparent; width: {tk.RELATED + tk.TIGHT}px; margin: {tk.TIGHT}px; }}
 QScrollBar::handle:vertical {{ background: {t['control']}; border-radius: {tk.TIGHT}px; min-height: {tk.PAD}px; }}
-QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
+QScrollBar:horizontal {{ background: transparent; height: {tk.RELATED + tk.TIGHT}px; margin: {tk.TIGHT}px; }}
+QScrollBar::handle:horizontal {{ background: {t['control']}; border-radius: {tk.TIGHT}px; min-width: {tk.PAD}px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
 
@@ -1347,6 +1349,7 @@ class MainWindow(QMainWindow):
         self.notice = label("", "notice")
         self.notice.setWordWrap(True)
         self.summary_view = ReadingView("Summary", tk.SUMMARY_CHARS)
+        self.summary_view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)   # its lines always wrap: one only flashed
         self.summary_view.anchorClicked.connect(lambda url: self.follow(url, "summary"))
         self.notice.hide()                  # shown only when it has something to say (say)
         # how the AI brief is written, beside the level's meaning: there whenever a brief can be written
@@ -1442,7 +1445,8 @@ class MainWindow(QMainWindow):
     # -- layout and theme -----------------------------------------------------------------------------------------
     def _layout_panes(self, force=False):
         """The three cards side by side, the Summary widest, or as tabs on a narrow window (the tabs name them)."""
-        narrow = self.width() < tk.NARROW
+        cards = 2 + self.show_text + self.show_figures
+        narrow = self.width() < cards * tk.CARD_ROOM
         if narrow == self.narrow and not force:
             return
         self.narrow = narrow

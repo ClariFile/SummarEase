@@ -8,7 +8,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from figure_fixtures import SLIDE, make_deck, text_shape
-from summarease import present
+from summarease import present, tokens
 from test_app import read_in, wait, window  # noqa: F401  (the window fixture)
 from test_figures import PLANT, SALES
 from tools.sample_docs import make_text_pdf
@@ -113,3 +113,16 @@ def test_the_card_sits_beside_the_summary_or_becomes_a_tab(window):
     assert tabs()[-1] == "Figures"
     window.figures_close.click()
     assert not window.figures_button.isChecked() and "Figures" not in tabs()
+
+
+def test_the_figures_card_never_squeezes_the_others(window):
+    """Each card needs CARD_ROOM of the window: with less, opening Figures turns the cards into tabs."""
+    window.set_show_text(False)
+    for width, tabs in ((3 * tokens.CARD_ROOM - 1, True), (3 * tokens.CARD_ROOM, False)):
+        window.set_show_figures(False)
+        window.resize(width, 800)
+        QApplication.processEvents()
+        assert not window.narrow                                        # two cards fit
+        window.set_show_figures(True)
+        assert window.narrow is tabs
+        assert not tabs or window.tabs.currentWidget() is window.figures_pane

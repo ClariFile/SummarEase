@@ -11,7 +11,7 @@ from summarease.readable import Block, from_record, from_text
 from summarease.reader import read_document
 from summarease.summarize import (
     BUDGETS, LEVELS, Source, _numbered, budget, build, exam_sections, method_for, sentences, source_from_record,
-    source_from_text, summarize,
+    source_from_text,
 )
 from summarease.worker import pdf_bold
 from tools.sample_docs import make_slide_pdf, make_text_pdf

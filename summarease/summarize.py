@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from .readable import OWN_KINDS, words
+from .readable import OWN_KINDS
 
 LEVELS = ("brief", "key", "detailed", "comprehensive")
 LEVEL_NAMES = {"brief": "Brief", "key": "Key points", "detailed": "Detailed", "comprehensive": "Comprehensive"}
@@ -326,7 +326,7 @@ def ranking(sections, cands, src):
         return s * (OCR_WEIGHT if lines[i].kind == "ocr" else 1)
 
     order = sorted(range(n), key=lambda i: (-round(score(i), 12), lines[i].id))
-    kept, index, out = [], defaultdict(list), []
+    index, out = defaultdict(list), []
     for i in order:   # ponytail: overlap counted through an inverted index; fine for documents of a few 10k lines
         mine = set(toks[i])
         shared = Counter(k for w in mine for k in index[w])

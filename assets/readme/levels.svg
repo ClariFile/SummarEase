@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="200" viewBox="0 0 1200 200" role="img" aria-labelledby="t d">
+  <title id="t">Four levels of detail</title>
+  <desc id="d">Brief: the main takeaway. Key points: the main points. Detailed: section by section. Comprehensive: the fullest useful summary.</desc>
+  <style>
+    text { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+    .n { font-size: 22px; font-weight: 600; fill: #E6E8EB; }
+    .h { font-size: 17px; fill: #A0A6AD; }
+    .bars rect { fill: #9D85FF; transform-box: fill-box; transform-origin: left; animation: grow .7s cubic-bezier(0.23, 1, 0.32, 1) both; }
+    .l2 rect { animation-delay: .08s } .l3 rect { animation-delay: .18s } .l4 rect { animation-delay: .3s }
+    @keyframes grow { from { opacity: 0; transform: scaleX(.9) } }
+    @media (prefers-reduced-motion: reduce) { .bars rect { animation: none } }
+  </style>
+  <rect width="1200" height="200" rx="16" fill="#1C1E21"/>
+  <g class="bars"><rect x="48" y="96" width="200" height="6" rx="3"/></g>
+  <g class="bars l2"><rect x="336" y="72" width="200" height="6" rx="3"/><rect x="336" y="84" width="176" height="6" rx="3"/><rect x="336" y="96" width="190" height="6" rx="3"/></g>
+  <g class="bars l3"><rect x="624" y="48" width="200" height="6" rx="3"/><rect x="624" y="60" width="184" height="6" rx="3"/><rect x="624" y="72" width="196" height="6" rx="3"/><rect x="624" y="84" width="170" height="6" rx="3"/><rect x="624" y="96" width="190" height="6" rx="3"/></g>
+  <g class="bars l4"><rect x="912" y="24" width="200" height="6" rx="3"/><rect x="912" y="36" width="188" height="6" rx="3"/><rect x="912" y="48" width="196" height="6" rx="3"/><rect x="912" y="60" width="180" height="6" rx="3"/><rect x="912" y="72" width="200" height="6" rx="3"/><rect x="912" y="84" width="174" height="6" rx="3"/><rect x="912" y="96" width="192" height="6" rx="3"/></g>
+  <text class="n" x="48" y="138">Brief</text><text class="h" x="48" y="166">The main takeaway</text>
+  <text class="n" x="336" y="138">Key points</text><text class="h" x="336" y="166">The main points</text>
+  <text class="n" x="624" y="138">Detailed</text><text class="h" x="624" y="166">Section by section</text>
+  <text class="n" x="912" y="138">Comprehensive</text><text class="h" x="912" y="166">The fullest useful summary</text>
+</svg>

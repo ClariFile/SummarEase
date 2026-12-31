@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-labelledby="t d">
+  <title id="t">SummarEase</title>
+  <desc id="d">A document's key lines light up one by one and appear as a short summary beside it.</desc>
+  <style>
+    text { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+    .page { fill: #272A2F; stroke: #33373D; }
+    .line { fill: #4A4F57; }
+    .key  { fill: #9D85FF; }
+    .pick, .out { animation: 9s cubic-bezier(0.23, 1, 0.32, 1) infinite backwards; }
+    .pick { animation-name: pick; }
+    .out  { animation-name: out; }
+    .b { animation-delay: .5s; }
+    .c { animation-delay: 1s; }
+    @keyframes pick { 0%, 4% { opacity: 0 } 9%, 92% { opacity: 1 } 98%, 100% { opacity: 0 } }
+    @keyframes out {
+      0%, 8% { opacity: 0; transform: translateX(-14px) }
+      14%, 92% { opacity: 1; transform: none }
+      98%, 100% { opacity: 0; transform: none }
+    }
+    @media (prefers-reduced-motion: reduce) { .pick, .out { animation: none } }
+  </style>
+  <rect width="1200" height="380" rx="16" fill="#1C1E21"/>
+  <g transform="translate(64 84) scale(.17)">
+    <path d="M56 178V130Q56 100 86 100H198Q212 100 222 110L238 136Q248 146 262 146H426Q456 146 456 166H56Z" fill="#6C47FF"/>
+    <rect x="56" y="178" width="400" height="250" rx="30" fill="#6C47FF"/>
+    <path d="M188 202H302L340 240V394Q340 410 324 410H188Q172 410 172 394V218Q172 202 188 202Z" fill="#fff"/>
+    <path d="M214 281H298M214 318.500H298M214 356H258" stroke="#6C47FF" stroke-width="20" stroke-linecap="round"/>
+    <path d="M302 200V240H342" fill="none" stroke="#6C47FF" stroke-width="9" stroke-linejoin="round"/>
+  </g>
+  <text x="72" y="226" font-size="56" font-weight="600" fill="#E6E8EB">SummarEase</text>
+  <text x="74" y="268" font-size="22" fill="#A0A6AD">Short summaries of long documents,</text>
+  <text x="74" y="298" font-size="22" fill="#A0A6AD">made on your own computer.</text>
+
+  <rect class="page" x="612" y="48" width="232" height="284" rx="8"/>
+  <g class="line">
+    <rect x="636" y="76" width="112" height="12" rx="6"/>
+    <rect x="636" y="108" width="184" height="8" rx="4"/>
+    <rect x="636" y="128" width="168" height="8" rx="4"/>
+    <rect x="636" y="148" width="180" height="8" rx="4"/>
+    <rect x="636" y="180" width="176" height="8" rx="4"/>
+    <rect x="636" y="200" width="184" height="8" rx="4"/>
+    <rect x="636" y="220" width="140" height="8" rx="4"/>
+    <rect x="636" y="252" width="184" height="8" rx="4"/>
+    <rect x="636" y="272" width="172" height="8" rx="4"/>
+    <rect x="636" y="292" width="120" height="8" rx="4"/>
+  </g>
+  <g class="key">
+    <rect class="pick" x="636" y="128" width="168" height="8" rx="4"/>
+    <rect class="pick b" x="636" y="200" width="184" height="8" rx="4"/>
+    <rect class="pick c" x="636" y="272" width="172" height="8" rx="4"/>
+  </g>
+  <path d="M868 190H900M890 180L900 190L890 200" fill="none" stroke="#777A7F" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect class="page" x="924" y="104" width="232" height="172" rx="8"/>
+  <rect class="line" x="948" y="130" width="84" height="12" rx="6"/>
+  <g class="key">
+    <rect class="out" x="948" y="168" width="168" height="8" rx="4"/>
+    <rect class="out b" x="948" y="200" width="184" height="8" rx="4"/>
+    <rect class="out c" x="948" y="232" width="172" height="8" rx="4"/>
+  </g>
+</svg>

@@ -527,3 +527,18 @@ def test_the_ai_box_copies_the_brief_headed_as_ai_and_switches_style(window, mon
     assert "AI EXAM NOTES" in window.summary_view.toPlainText()
     window.follow(QUrl("#copy-brief"), "summary")
     assert QGuiApplication.clipboard().text().startswith("Exam notes: every point of the document, shortened by AI")
+
+
+def test_events_after_qt_deleted_the_extracted_text_are_harmless():
+    """At exit Qt can deliver events to the window after its views are gone: no "already deleted" error."""
+    import shiboken6
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QWidget
+
+    app = QApplication.instance() or QApplication([])
+    w = MainWindow()
+    other = QWidget()
+    shiboken6.delete(w.source_view)
+    assert w.eventFilter(other, QEvent(QEvent.Hide)) is False
+    w.engine.close()
+    app.processEvents()

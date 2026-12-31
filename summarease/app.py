@@ -1231,7 +1231,8 @@ class MainWindow(QMainWindow):
         self.source_view = ReadingView("Extracted text")
         self.source_view.anchorClicked.connect(lambda url: self.follow(url, "source"))
         self.source_view.verticalScrollBar().valueChanged.connect(self._source_moved)
-        self.source_view.viewport().installEventFilter(self)       # a click there shows the place in the original
+        self.source_viewport = self.source_view.viewport()      # kept: at exit, events outlive the view
+        self.source_viewport.installEventFilter(self)       # a click there shows the place in the original
         self.match_timer = QTimer(self, singleShot=True, interval=MATCH_MS)
         self.match_timer.timeout.connect(self.show_in_original)
         self.find_field = QLineEdit()
@@ -1870,7 +1871,7 @@ class MainWindow(QMainWindow):
         return True
 
     def eventFilter(self, obj, e):
-        if obj is self.source_view.viewport() and e.type() == QEvent.MouseButtonRelease:
+        if obj is self.source_viewport and e.type() == QEvent.MouseButtonRelease:
             self.match_timer.start()
         return super().eventFilter(obj, e)
 

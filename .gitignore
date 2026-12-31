@@ -7,6 +7,7 @@ __pycache__/
 # Local data (private term list, fixture map) and test output
 data/
 test-output/
+tmp/
 
 # Picture-OCR models, fetched at setup (python -m tools.fetch_ocr_models)
 models/
@@ -16,7 +17,7 @@ build/
 dist/
 
 # AI tooling and agent working files: local only, never committed
-CLAUDE.md
+CLAUDE*.md
 AGENTS.md
 .claude/
 skills-lock.json

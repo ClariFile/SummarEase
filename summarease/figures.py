@@ -1047,7 +1047,7 @@ LINK = "#fig-"
 
 
 def heading(fig):
-    title = f" — {fig.title}" if fig.title else ""
+    title = f": {fig.title}" if fig.title else ""
     hidden = " (hidden slide)" if fig.hidden else ""
     return f"Slide {fig.slide}{hidden} · Figure {fig.number}{title}"
 
@@ -1101,7 +1101,7 @@ def _table(f, t, tk, escape):
     rows = []
     for i, label in f.categories:
         vals = "".join(f'<td align="right" {cell}>'
-                       + ("—" if s.state in WITHHELD else escape(show(s, s.values[i])) if i in s.values else "missing")
+                       + ("withheld" if s.state in WITHHELD else escape(show(s, s.values[i])) if i in s.values else "missing")
                        + "</td>" for s in f.series)
         rows.append(f'<tr><td {cell}>{escape(label)}</td>{vals}</tr>')
     sources = sorted({SOURCE[s.state] for s in f.series if s.state in SOURCE})

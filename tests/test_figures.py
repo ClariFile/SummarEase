@@ -201,7 +201,7 @@ def test_the_card_shows_status_takeaways_values_and_limits_in_both_themes(tmp_pa
     _, _, figs = deck(tmp_path, [PLANT, dict(SALES, group="pieChart")])
     for t in tokens.THEMES.values():
         html = figures.to_html(figs, t)
-        assert "Slide 1 · Figure 1 — Plant growth" in html and "Takeaway:" in html and "Exam note:" in html
+        assert "Slide 1 · Figure 1: Plant growth" in html and "Takeaway:" in html and "Exam note:" in html
         assert "Show&nbsp;on&nbsp;slide&nbsp;1" in html and "Pie chart · Not analysed" in html
         assert "Week 3" in html and figures.SCOPE in html
         # record C18: exact values, derived observations, estimates and unavailable information told apart
